@@ -189,7 +189,7 @@ void TestHeadersAfterFiles() {
     server->Serve("gone", {missing});
     for (const auto& [reload, value] : {std::pair{&WKPageReload, "max-age=0"}, {&WKPageReloadFromOrigin, "no-cache"}}) {
         for (const auto& row : rows) {
-            server->Serve("files.html", {PageOf(kDeclared + std::string(row.body))});
+            server->Serve("files.html", {PageOf(std::string(kDeclared) + row.body)});
             server->Serve("file", {row.reply});
             const bool isLate = !row.reply.rest.empty();
             const auto wait = [isLate](NetworkScene& scene) {
