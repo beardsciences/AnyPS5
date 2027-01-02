@@ -33,6 +33,17 @@
 
 namespace NKWebKit {
 
+SheetParents::~SheetParents() {
+    while (last && last.use_count() == 1) last = std::exchange(last->before, nullptr);
+}
+
+bool SheetParents::Contains(const std::string& address) const {
+    for (const auto* parent = last.get(); parent; parent = parent->before.get()) {
+        if (parent->address == address) return true;
+    }
+    return false;
+}
+
 PageFiles::File PageFiles::Find(const std::string& address) const {
     const auto found = filesByAddress.find(address);
     return found == filesByAddress.end() ? nullptr : found->second;

@@ -9,6 +9,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <deque>
 #include <map>
 #include <memory>
 #include <optional>
@@ -18,13 +19,39 @@
 
 namespace NKWebKit {
 
+class SheetParents {
+public:
+    SheetParents() = default;
+    SheetParents(const SheetParents&) = default;
+    SheetParents& operator=(const SheetParents&) = default;
+    SheetParents(SheetParents&&) = default;
+    SheetParents& operator=(SheetParents&&) = default;
+    ~SheetParents();
+
+    void Add(std::string address) { last = std::make_shared<Parent>(std::move(address), last); }
+    bool Contains(const std::string& address) const;
+
+private:
+    struct Parent {
+        std::string address;
+        std::shared_ptr<Parent> before;
+    };
+
+    std::shared_ptr<Parent> last;
+};
+
 struct SheetUse {
-    std::vector<std::string> parents;
+    SheetParents parents;
     std::u16string integrity;
     Dom::Ref<Dom::Element> owner{};
     bool isInactive{};
     bool isAlternate{};
     std::shared_ptr<bool> mayChangeStyle = std::make_shared<bool>(false);
+};
+
+struct SheetReading {
+    SheetUse use;
+    std::deque<DocumentFile> imports;
 };
 
 struct PageFile {
@@ -82,6 +109,8 @@ public:
     std::optional<LoadError> documentError;
     std::vector<std::string> namedDomains;
     std::optional<ShownText> shownText;
+    std::vector<SheetReading> readings;
+    bool isReadingImports{};
     bool isDocumentRead{};
     bool isReadEarly{};
     bool hasNewStyle{};

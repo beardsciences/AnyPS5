@@ -168,6 +168,7 @@
 #include "prx/libc/include/General.hpp"
 
 #include <algorithm>
+#include <deque>
 #include <utility>
 
 namespace NKWebKit {
@@ -354,7 +355,7 @@ void PageLoader::webPageFindFiles(const Load& load) {
         }
         const auto& encoding = load->content->KnownEncoding();
         const auto name = KnownNameOf(encoding.decodedAs);
-        use.parents.push_back(WithoutFragment(TextOf(request.url)));
+        use.parents.Add(WithoutFragment(TextOf(request.url)));
         webPageReadSheetText(load, request.text, request.url, name.empty() ? encoding.name : std::u16string(name), use);
     }
 }
@@ -678,8 +679,8 @@ void PageLoader::webPageReadSheet(const Load& load, const PageFile& file, SheetU
     const auto& given = file.request.charset;
     const auto decoded = DecodeSheet(file.bytes, file.response.Encoding(), !given.empty() ? given : name.empty() ? documentEncoding.name : std::u16string(name));
     if (!decoded.text) Stop("a sheet in the encoding \"" + EncodeUtf8(decoded.encoding) + "\"");
-    use.parents.push_back(file.requestedAddress);
-    use.parents.push_back(WithoutFragment(TextOf(file.request.url)));
+    use.parents.Add(file.requestedAddress);
+    use.parents.Add(WithoutFragment(TextOf(file.request.url)));
     webPageReadSheetText(load, *decoded.text, file.request.url, decoded.encoding, use);
 }
 
@@ -689,18 +690,41 @@ void PageLoader::webPageReadSheetText(const Load& load, const std::u16string& te
     if (use.isInactive && !use.isAlternate && MayChangeStyle(sheet, load->content->Document())) *use.mayChangeStyle = true;
     if (named.mayImportMore) Stop("a sheet whose @import follows a rule that may not be valid");
     const auto* const encoding = QueryEncodingOf(charset);
+    std::deque<DocumentFile> imports;
     for (const auto& address : named.imports) {
         DocumentFile request{FileKind::Sheet, Dom::ParseUrl(base, WtfAbi::MakeString(address), encoding)};
-        const auto name = WithoutFragment(TextOf(request.url));
-        if (std::ranges::find(use.parents, name) != use.parents.end()) continue;
+        if (use.parents.Contains(WithoutFragment(TextOf(request.url)))) continue;
         request.referrerPolicy = load->files->finder.ReferrerPolicy();
         request.charset = charset;
         request.isUpgraded = Dom::PolicyOf(load->content->Document()).upgradesRequests;
-        webPageRequestFile(load, std::move(request), {use.parents, {}, use.owner, use.isInactive, use.isAlternate, use.mayChangeStyle});
+        imports.push_back(std::move(request));
     }
     for (const auto& address : named.others) {
         if (const auto url = Dom::ParseUrl(base, WtfAbi::MakeString(address), encoding); Dom::IsValid(url)) load->files->namedDomains.push_back(DomainOfAddress(url));
     }
+    if (imports.empty()) return;
+    load->files->readings.push_back({{use.parents, {}, use.owner, use.isInactive, use.isAlternate, use.mayChangeStyle}, std::move(imports)});
+    if (!load->files->isReadingImports) webPageRequestImports(load);
+}
+
+void PageLoader::webPageRequestImports(const Load& load) {
+    auto& files = *load->files;
+    files.isReadingImports = true;
+    try {
+        while (!files.readings.empty()) {
+            auto& reading = files.readings.back();
+            auto request = std::move(reading.imports.front());
+            reading.imports.pop_front();
+            auto use = reading.use;
+            if (reading.imports.empty()) files.readings.pop_back();
+            webPageRequestFile(load, std::move(request), std::move(use));
+        }
+    } catch (...) {
+        files.readings.clear();
+        files.isReadingImports = false;
+        throw;
+    }
+    files.isReadingImports = false;
 }
 
 void PageLoader::webPageCheckFiles(const Load& load) {

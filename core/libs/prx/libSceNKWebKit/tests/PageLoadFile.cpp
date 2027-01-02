@@ -117,6 +117,28 @@ void TestTypes() {
     }
 }
 
+void TestLongChainOfSheets(const Folder& folder) {
+    constexpr int count = 4000;
+    const auto nameOf = [](int index) { return "in/" + std::to_string(index) + ".css"; };
+    std::string page = "<title>Chain</title>";
+    for (int index = count; index; --index) {
+        page += "<link rel=preload as=style href=" + nameOf(index) + ">";
+        folder.Write(nameOf(index), "@import '" + std::to_string(index + 1) + ".css';");
+    }
+    folder.Write(nameOf(0), "@import '1.css';");
+    folder.Write("chain.html", page + "<link rel=stylesheet href=" + nameOf(0) + ">");
+    for (const auto version : {std::uint32_t{0x05000000}, ProgramSdk::Sdk800, ProgramSdk::Sdk900}) {
+        ProgramSdk::Use(version);
+        Scene scene;
+        folder.Write(nameOf(count), ":role(x) {} @import '1.css';");
+        scene.Load("file:///page/chain.html");
+        RequireText(Stopped(&RunUntilIdle), "NKWebKit page load: a sheet whose @import follows a rule that may not be valid not implemented");
+        folder.Write(nameOf(count), "@import '1.css';");
+        Require(scene.Run("file:///page/chain.html").ends_with("\nfinish | chain.html - chain.html - 1.00"));
+        RequireText(TitleOf(scene), "Chain");
+    }
+}
+
 void TestPolicyClient() {
     Scene scene;
     scene.ListenToPolicy(true, true);
@@ -486,6 +508,7 @@ int main() {
     ProgramSdk::Install();
     WKRunLoopInitializeMain();
     const Folder folder;
+    TestLongChainOfSheets(folder);
     for (const auto version : {std::uint32_t{0x05000000}, ProgramSdk::Sdk800, ProgramSdk::Sdk900}) {
         RunUntilIdle();
         ProgramSdk::Use(version);

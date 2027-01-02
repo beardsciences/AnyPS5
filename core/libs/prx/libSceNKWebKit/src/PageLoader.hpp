@@ -496,6 +496,7 @@ private:
     void webPageEndFile(const Load& load, const File& file, bool hasFailed);
     void webPageReadSheet(const Load& load, const PageFile& file, SheetUse use);
     void webPageReadSheetText(const Load& load, const std::u16string& text, const WtfAbi::URL& base, const std::u16string& charset, const SheetUse& use);
+    void webPageRequestImports(const Load& load);
     void webPageStopBrokenDocument();
     void webPageCancelFiles(const Load& load);
     void webPageLeaveOpenLoad(const Load& load, DocumentLoad& next);
