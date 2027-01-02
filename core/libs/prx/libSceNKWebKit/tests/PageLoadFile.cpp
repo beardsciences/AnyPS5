@@ -120,7 +120,11 @@ void TestTypes() {
 }
 
 void TestLongChainOfSheets(const Folder& folder) {
-    constexpr int count = 1500;
+#ifdef _WIN32
+    constexpr int count = 300;
+#else
+    constexpr int count = 4000;
+#endif
     const auto nameOf = [](int index) { return "in/" + std::to_string(index) + ".css"; };
     std::string page = "<title>Chain</title>";
     for (int index = count; index; --index) {

@@ -97,6 +97,7 @@ void TestAnswers() {
     RequireText(importsOfOther(SheetOf(sheet), "crossorigin"), "sheet.css");
     RequireText(importsOfOther(SheetOf(sheet, "Access-Control-Allow-Origin: *\r\n"), "crossorigin"), "b.css sheet.css");
     RequireText(importsOfOther(SheetOf(sheet, "Access-Control-Allow-Origin: http://else.test\r\nAccess-Control-Allow-Origin: *\r\n"), "crossorigin"), "sheet.css");
+    RequireText(importsOfOther(SheetOf(sheet, "Access-Control-Allow-Origin: *\r\nAccess-Control-Allow-Origin: http://else.test\r\n"), "crossorigin"), "sheet.css");
     RequireText(importsOfOther(SheetOf(sheet, "Access-Control-Allow-Origin: *\r\n"), "crossorigin=use-credentials"), "sheet.css");
     RequireText(importsOfOther(SheetOf(sheet, allowed), "crossorigin=use-credentials"), "sheet.css");
     RequireText(importsOfOther(SheetOf(sheet, allowed + "Access-Control-Allow-Credentials: true\r\n"), "crossorigin=use-credentials"), "b.css sheet.css");

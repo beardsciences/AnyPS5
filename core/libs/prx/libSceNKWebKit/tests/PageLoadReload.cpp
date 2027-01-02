@@ -174,7 +174,7 @@ void TestHeadersAfterFiles() {
         Reply reply;
         bool keepsType{};
     };
-    const Reply missing{"HTTP/1.1 404 Not Found\r\nContent-Type: text/css\r\nContent-Length: 3\r\n\r\np{}"}, dropped{""};
+    const Reply missing{"HTTP/1.1 404 Not Found\r\nContent-Type: text/css\r\nContent-Length: 3\r\n\r\np{}"}, dropped{""}, cut{"HTTP/1.1 200 OK\r\nContent-Type: image/png\r\nContent-Length: 9\r\n\r\nx"};
     const std::string sheet = "<link rel=stylesheet href=file><p>x", image = "<p>x<img src=file>";
     const Row rows[] = {
         {"no file", "<p>x", missing, true},
@@ -184,22 +184,26 @@ void TestHeadersAfterFiles() {
         {"a missing image", image, missing},
         {"a missing sheet", sheet, missing, true},
         {"a dropped image", image, dropped, true},
+        {"an image before a cut one", "<p>x<img src=whole><img src=file>", Later(cut), true},
+        {"a cut preload after the page", "<link rel=preload as=image href=file><p>x", Later(cut)},
         {"a missing sheet before an image", "<link rel=stylesheet href=gone><p>x<img src=file>", Later(ImageOf())},
     };
     server->Serve("gone", {missing});
+    server->Serve("whole", {ImageOf()});
     for (const auto& [reload, value] : {std::pair{&WKPageReload, "max-age=0"}, {&WKPageReloadFromOrigin, "no-cache"}}) {
         for (const auto& row : rows) {
             server->Serve("files.html", {PageOf(std::string(kDeclared) + row.body)});
             server->Serve("file", {row.reply});
-            const bool isLate = !row.reply.rest.empty();
-            const auto wait = [isLate](NetworkScene& scene) {
-                scene.RunUntil({"\nparsed"});
+            const bool isLate = !row.reply.rest.empty(), outlivesPage = row.body.find("preload") != std::string::npos;
+            const auto wait = [isLate, outlivesPage](NetworkScene& scene) {
+                if (outlivesPage) RequirePart(scene.Wait(), "\nfinish");
+                else scene.RunUntil({"\nparsed"});
                 if (isLate) {
                     WaitUntil([] { return std::ranges::count(server->TakeRequests(), std::string("file"), &PathOf) != 0; }, __LINE__);
                     WaitUntil([] { return NKWebKit::FileQueue::Shared().OpenConnections() == 1; }, __LINE__);
                     server->Release();
                 }
-                RequirePart(scene.Wait(), "\nfinish");
+                if (!outlivesPage) RequirePart(scene.Wait(), "\nfinish");
                 WaitUntil([] { return NKWebKit::FileQueue::Shared().OpenConnections() == 0; }, __LINE__);
             };
             NetworkScene scene;
