@@ -3,6 +3,7 @@
 #include "prx/libSceNKWebKit/tests/PageLoadScene.hpp"
 
 #include <array>
+#include <chrono>
 #include <functional>
 #include <stdexcept>
 #include <string>
@@ -137,6 +138,17 @@ void TestLongChainOfSheets(const Folder& folder) {
         Require(scene.Run("file:///page/chain.html").ends_with("\nfinish | chain.html - chain.html - 1.00"));
         RequireText(TitleOf(scene), "Chain");
     }
+}
+
+void TestManyHashesInPolicy(const Folder& folder) {
+    std::string sources;
+    for (int index = 0; index < 20000; ++index) sources += " 'sha256-AAAA'";
+    folder.Write("hashes.html", "<title>Hashes</title><meta http-equiv=Content-Security-Policy content=\"style-src" + sources + "\"><style>" + std::string(1 << 20, ' ') + "</style>");
+    Scene scene;
+    const auto start = std::chrono::steady_clock::now();
+    Require(scene.Run("file:///page/hashes.html").ends_with(" 1.00"));
+    Require(std::chrono::steady_clock::now() - start < std::chrono::seconds(10));
+    RequireText(TitleOf(scene), "Hashes");
 }
 
 void TestPolicyClient() {
@@ -538,6 +550,7 @@ int main() {
         TestNamesThatStayInside();
         TestFilesByHostPath(folder);
         TestImportsInOrder(folder);
+        TestManyHashesInPolicy(folder);
         TestAlternatePagesThatStop(folder);
         TestEveryWayToTheParent();
         TestAccessThatIsKept();

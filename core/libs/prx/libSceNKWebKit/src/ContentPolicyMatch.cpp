@@ -44,6 +44,7 @@
 
 #include <algorithm>
 #include <array>
+#include <map>
 
 namespace NKWebKit::ContentPolicy {
 
@@ -94,12 +95,27 @@ Digest DigestOf(std::string_view content, DigestAlgorithm algorithm) {
     return {algorithm, {bytes.begin(), bytes.end()}};
 }
 
+class ContentDigests {
+public:
+    explicit ContentDigests(std::string_view content) : m_content(content) {}
+
+    const Digest& Of(DigestAlgorithm algorithm) {
+        auto& digest = m_digests[algorithm];
+        if (!digest) digest = DigestOf(m_content, algorithm);
+        return *digest;
+    }
+
+private:
+    std::string_view m_content;
+    std::map<DigestAlgorithm, std::optional<Digest>> m_digests;
+};
+
 bool HasDigest(const SourceList& list, const Digest& digest) {
     return std::ranges::find(list.digests, digest) != list.digests.end();
 }
 
-bool HasDigestOf(const SourceList& list, std::string_view content) {
-    return std::ranges::any_of(list.digests, [&](const Digest& digest) { return digest == DigestOf(content, digest.algorithm); });
+bool HasDigestOf(const SourceList& list, ContentDigests& digests) {
+    return std::ranges::any_of(list.digests, [&](const Digest& digest) { return digest == digests.Of(digest.algorithm); });
 }
 
 bool HasNonce(const SourceList& list, std::u16string_view nonce) {
@@ -224,8 +240,9 @@ bool PolicySet::ChecksScriptsEarly() const {
 
 Answer PolicySet::AllowsEarlyScript(const Address& address, std::u16string_view nonce, std::string_view content) const {
     const bool isBefore616 = ProgramWebKitVersion() != WebKitVersion::V616;
+    ContentDigests digests(content);
     return askEnforced(ScriptElementDirectives, [&](const SourceList& list) {
-        if (HasDigestOf(list, content) || HasNonce(list, nonce)) return Answer::Allowed;
+        if (HasDigestOf(list, digests) || HasNonce(list, nonce)) return Answer::Allowed;
         if (address.isEmpty) return AnswerOf(!isBefore616 && list.AllowsInline());
         return isBefore616 || !list.isStrictDynamic ? match(list, address) : Answer::Blocked;
     });
@@ -233,23 +250,27 @@ Answer PolicySet::AllowsEarlyScript(const Address& address, std::u16string_view 
 
 bool PolicySet::AllowsInlineScript(std::u16string_view nonce, std::string_view content) const {
     if (ProgramWebKitVersion() == WebKitVersion::V610) return allowsInlineBefore613(ScriptDirectives, nonce, content);
-    return askEnforced(ScriptElementDirectives, [&](const SourceList& list) { return AnswerOf(list.AllowsInline() || HasNonce(list, nonce) || HasDigestOf(list, content)); }) == Answer::Allowed;
+    ContentDigests digests(content);
+    return askEnforced(ScriptElementDirectives, [&](const SourceList& list) { return AnswerOf(list.AllowsInline() || HasNonce(list, nonce) || HasDigestOf(list, digests)); }) == Answer::Allowed;
 }
 
 bool PolicySet::AllowsHandler(std::string_view content) const {
-    return askEnforced(ScriptAttributeDirectives, [&](const SourceList& list) { return AnswerOf(list.AllowsInline() || (list.allowsUnsafeHashes && HasDigestOf(list, content))); }) == Answer::Allowed;
+    ContentDigests digests(content);
+    return askEnforced(ScriptAttributeDirectives, [&](const SourceList& list) { return AnswerOf(list.AllowsInline() || (list.allowsUnsafeHashes && HasDigestOf(list, digests))); }) == Answer::Allowed;
 }
 
 bool PolicySet::AllowsStyleElement(std::u16string_view nonce, std::string_view content) const {
     if (ProgramWebKitVersion() == WebKitVersion::V610) return allowsInlineBefore613(StyleDirectives, nonce, content);
-    return askEnforced(StyleElementDirectives, [&](const SourceList& list) { return AnswerOf(list.AllowsInline() || HasNonce(list, nonce) || HasDigestOf(list, content)); }) == Answer::Allowed;
+    ContentDigests digests(content);
+    return askEnforced(StyleElementDirectives, [&](const SourceList& list) { return AnswerOf(list.AllowsInline() || HasNonce(list, nonce) || HasDigestOf(list, digests)); }) == Answer::Allowed;
 }
 
 bool PolicySet::AllowsStyleAttribute(std::u16string_view nonce, std::string_view content) const {
     const bool isBefore613 = ProgramWebKitVersion() == WebKitVersion::V610;
+    ContentDigests digests(content);
     return askEnforced(StyleAttributeDirectives, [&](const SourceList& list) {
         if (list.AllowsInline()) return Answer::Allowed;
-        return AnswerOf(!isBefore613 && (HasNonce(list, nonce) || (list.allowsUnsafeHashes && HasDigestOf(list, content))));
+        return AnswerOf(!isBefore613 && (HasNonce(list, nonce) || (list.allowsUnsafeHashes && HasDigestOf(list, digests))));
     }) == Answer::Allowed;
 }
 
