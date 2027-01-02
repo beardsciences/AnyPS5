@@ -346,7 +346,22 @@ Validity ValidityOfUnreadPseudo(TokenRange rest, bool isElement) {
     return isElement && (hasCapital || units.starts_with(u"-apple-")) ? Validity::Unknown : Validity::Invalid;
 }
 
+bool IsTooDeep(TokenRange range) {
+    constexpr int kDeepestParentheses = 256;
+    int depth = 0;
+    while (!range.AtEnd()) {
+        const auto type = range.Consume().Type();
+        if (type == TokenType::Function || type == TokenType::LeftParenthesis) {
+            if (++depth > kDeepestParentheses) return true;
+        } else if (type == TokenType::RightParenthesis) {
+            --depth;
+        }
+    }
+    return false;
+}
+
 Validity ValidityOfSelector(const TokenRange& prelude) {
+    if (IsTooDeep(prelude)) return Validity::Unknown;
     const bool isRead = Css::SelectorParser::Parse(prelude, {}).First() != nullptr;
     if (ProgramWebKitVersion() == WebKitVersion::V610 && !isRead && HasNotAfterElement(prelude)) return Validity::Unknown;
     auto validity = isRead ? Validity::Valid : Validity::Invalid;
@@ -404,9 +419,11 @@ std::size_t CountOf(const Css::SelectorList& list) {
 }
 
 bool HasOnlyNames(const Css::SelectorList& list) {
+    constexpr int kMostParts = 1000;
     for (const auto* selector = list.First(); selector; selector = Css::SelectorList::NextInList(selector)) {
+        int parts = 0;
         for (const auto* part = selector; part; part = part->Next()) {
-            if (!IsNamePart(*part)) return false;
+            if (!IsNamePart(*part) || ++parts > kMostParts) return false;
         }
     }
     return true;
@@ -449,7 +466,7 @@ public:
             } else if (isAtRule) {
                 if (ValidityOfBlockRule(name, prelude) != Validity::Invalid) return true;
             } else if (ValidityOfSelector(prelude) != Validity::Invalid) {
-                if (applies && HasDeclaration(block) && mayMatchElement(Css::SelectorParser::Parse(prelude, context))) return true;
+                if (applies && HasDeclaration(block) && (IsTooDeep(prelude) || mayMatchElement(Css::SelectorParser::Parse(prelude, context)))) return true;
                 mayNameLayers = false;
             }
         }

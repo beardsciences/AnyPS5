@@ -246,6 +246,26 @@ void TestSheetsThatChangeStyle() {
         sheet += u"{color:red}";
         Expect(MayChangeStyle(WtfAbi::MakeString(sheet), manyReader.Document()) ? "yes" : "no", expected, "a long list of selectors for many elements");
     }
+    std::string row;
+    for (int index = 0; index < 1200; ++index) row += "<i></i>";
+    DocumentReader siblingReader({{}, {}, {}, true, u"text/html"}, {}, nullptr, "Page file tests");
+    siblingReader.Read(std::vector<std::uint8_t>(row.begin(), row.end()), true);
+    for (const int parts : {900, 1100}) {
+        for (const std::u16string_view last : {u"i", u"b"}) {
+            sheet.clear();
+            for (int index = 1; index < parts; ++index) sheet += u"i+";
+            sheet.append(last).append(u"{color:red}");
+            Expect(MayChangeStyle(WtfAbi::MakeString(sheet), siblingReader.Document()) ? "yes" : "no", last == u"b" && parts < 1000 ? "no" : "yes", "a long chain of siblings");
+        }
+    }
+    for (const int depth : {200, 300}) {
+        sheet = u"b";
+        for (int index = 0; index < depth; ++index) sheet += u":is(b";
+        sheet.append(static_cast<std::size_t>(depth), u')').append(u"{color:red}");
+        Expect(MayChangeStyle(WtfAbi::MakeString(sheet), siblingReader.Document()) ? "yes" : "no", "yes", "a deep selector");
+        const auto files = FilesOfSheet(WtfAbi::MakeString(sheet + u"@import 'a';"));
+        Expect(files.mayImportMore ? "unsure" : Joined(files.imports), depth > 256 ? "unsure" : "", "an @import after a deep selector");
+    }
     std::u16string deep;
     for (int index = 0; index < 20000; ++index) deep += u"@media{";
     MayChangeStyle(WtfAbi::MakeString(deep), document);
