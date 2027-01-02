@@ -6,6 +6,7 @@
 #include "prx/libSceNKWebKit/tests/ProgramSdk.hpp"
 #include "prx/libc/include/Api.hpp"
 #include "prx/libc/include/HostThreadLocal.hpp"
+#include "prx/libkernel/Pthread/include/Pthread.hpp"
 #include "prx/libkernel/Pthread/include/ThreadLifecycle.hpp"
 #include "prx/libkernel/include/Api.hpp"
 
@@ -22,6 +23,14 @@
 #include <thread>
 #include <type_traits>
 #include <vector>
+
+#ifdef __linux__
+#include <fcntl.h>
+#include <sys/syscall.h>
+#include <unistd.h>
+#elif defined(__APPLE__)
+#include <mach/mach.h>
+#endif
 
 namespace {
 
@@ -437,11 +446,13 @@ void APS5_VABI ExitFromHandler_nid_no_patch(int, void*) {
 
 struct WordLockWaiter {
     WordLock& lock;
+    std::atomic<bool> isLocking{false};
     std::atomic<bool> hasLock{false};
 };
 
 void* APS5_VABI LockAndUnlock_nid_no_patch(void* argument) {
     auto& waiter = *static_cast<WordLockWaiter*>(argument);
+    waiter.isLocking = true;
     _ZN3WTF8WordLock8lockSlowEv(&waiter.lock);
     waiter.hasLock = true;
     _ZN3WTF8WordLock10unlockSlowEv(&waiter.lock);
@@ -452,11 +463,41 @@ std::uintptr_t QueuedOn(const WordLock& lock) {
     return std::atomic_ref(const_cast<WordLock&>(lock).word).load() & ~std::uintptr_t{3};
 }
 
+bool IsAsleepInAWait(Pthread thread) {
+#ifdef _WIN32
+    return thread->waitCount.load() > 0;
+#elif defined(__APPLE__)
+    thread_basic_info_data_t info{};
+    mach_msg_type_number_t count = THREAD_BASIC_INFO_COUNT;
+    Require(thread_info(thread->hostMachThread, THREAD_BASIC_INFO, reinterpret_cast<thread_info_t>(&info), &count) == KERN_SUCCESS);
+    return info.run_state == TH_STATE_WAITING;
+#else
+    char path[64];
+    std::snprintf(path, sizeof(path), "/proc/self/task/%d/syscall", thread->hostTid);
+    const int descriptor = ::open(path, O_RDONLY | O_CLOEXEC);
+    Require(descriptor >= 0);
+    char text[32]{};
+    const ssize_t length = ::read(descriptor, text, sizeof(text) - 1);
+    ::close(descriptor);
+    Require(length > 0);
+    long number = -1;
+    return std::sscanf(text, "%ld", &number) == 1 && number == SYS_futex;
+#endif
+}
+
+void AwaitQueued(const WordLockWaiter& waiter, Pthread thread) {
+    Await(waiter.isLocking);
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (!IsAsleepInAWait(thread)) {
+        Require(std::chrono::steady_clock::now() < deadline);
+        std::this_thread::yield();
+    }
+}
+
 Pthread StartWaiter(WordLockWaiter& waiter) {
     Pthread thread = nullptr;
     Require(scePthreadCreate(&thread, nullptr, LockAndUnlock_nid_no_patch, &waiter, "waiter") == 0);
-    while (!QueuedOn(waiter.lock)) std::this_thread::yield();
-    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    AwaitQueued(waiter, thread);
     return thread;
 }
 
@@ -491,8 +532,7 @@ void TestExitInAWordLockWait(ExitMoment moment, bool isHostThread) {
             LockAndUnlock_nid_no_patch(&leaving);
         });
         while (!(leavingThread = self)) std::this_thread::yield();
-        while (!QueuedOn(lock)) std::this_thread::yield();
-        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        AwaitQueued(leaving, leavingThread);
     } else {
         leavingThread = StartWaiter(leaving);
     }
