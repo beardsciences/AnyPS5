@@ -5,10 +5,13 @@
 #include "prx/libSceNKWebKit/include/WtfThreadFlagsExports.hpp"
 #include "prx/libSceNKWebKit/tests/ProgramSdk.hpp"
 #include "prx/libc/include/Api.hpp"
+#include "prx/libc/include/HostThreadLocal.hpp"
+#include "prx/libkernel/Pthread/include/ThreadLifecycle.hpp"
 #include "prx/libkernel/include/Api.hpp"
 
 #include <array>
 #include <atomic>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -413,6 +416,121 @@ void TestWaitsInAThreadKeyDestructor() {
     Require(pthread_key_delete_nid_postfix(key) == 0);
 }
 
+constexpr int SigUsr1 = 30;
+
+std::atomic<bool> handlerEntered{false};
+std::atomic<bool> handlerMayExit{false};
+
+void Await(const std::atomic<bool>& flag) {
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (!flag) {
+        Require(std::chrono::steady_clock::now() < deadline);
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+}
+
+void APS5_VABI ExitFromHandler_nid_no_patch(int, void*) {
+    handlerEntered = true;
+    while (!handlerMayExit) std::this_thread::yield();
+    scePthreadExit(nullptr);
+}
+
+struct WordLockWaiter {
+    WordLock& lock;
+    std::atomic<bool> hasLock{false};
+};
+
+void* APS5_VABI LockAndUnlock_nid_no_patch(void* argument) {
+    auto& waiter = *static_cast<WordLockWaiter*>(argument);
+    _ZN3WTF8WordLock8lockSlowEv(&waiter.lock);
+    waiter.hasLock = true;
+    _ZN3WTF8WordLock10unlockSlowEv(&waiter.lock);
+    return nullptr;
+}
+
+std::uintptr_t QueuedOn(const WordLock& lock) {
+    return std::atomic_ref(const_cast<WordLock&>(lock).word).load() & ~std::uintptr_t{3};
+}
+
+Pthread StartWaiter(WordLockWaiter& waiter) {
+    Pthread thread = nullptr;
+    Require(scePthreadCreate(&thread, nullptr, LockAndUnlock_nid_no_patch, &waiter, "waiter") == 0);
+    while (!QueuedOn(waiter.lock)) std::this_thread::yield();
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    return thread;
+}
+
+struct ClearsSanitizerStackMarks {
+    ~ClearsSanitizerStackMarks() {
+        try {
+            throw 0;
+        } catch (int) {
+        }
+    }
+};
+
+enum class ExitMoment { First, Last, Alone, Woken };
+
+void TestExitInAWordLockWait(ExitMoment moment, bool isHostThread) {
+    handlerEntered = false;
+    handlerMayExit = false;
+    WordLock lock{1};
+    WordLockWaiter leaving{lock};
+    WordLockWaiter staying{lock};
+    WordLockWaiter late{lock};
+    Pthread stayingThread = nullptr;
+    Pthread lateThread = nullptr;
+    if (moment == ExitMoment::Last) stayingThread = StartWaiter(staying);
+    Pthread leavingThread = nullptr;
+    std::thread host;
+    if (isHostThread) {
+        std::atomic<Pthread> self{nullptr};
+        host = std::thread([&] {
+            self = scePthreadSelf();
+            static_cast<void>(HostThreadLocal<ClearsSanitizerStackMarks, ClearsSanitizerStackMarks>());
+            LockAndUnlock_nid_no_patch(&leaving);
+        });
+        while (!(leavingThread = self)) std::this_thread::yield();
+        while (!QueuedOn(lock)) std::this_thread::yield();
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    } else {
+        leavingThread = StartWaiter(leaving);
+    }
+    if (moment == ExitMoment::First || moment == ExitMoment::Woken) stayingThread = StartWaiter(staying);
+    Require(sceKernelRaiseException(leavingThread, SigUsr1) == 0);
+    Await(handlerEntered);
+    if (moment == ExitMoment::Woken) _ZN3WTF8WordLock10unlockSlowEv(&lock);
+    handlerMayExit = true;
+    if (isHostThread) host.join();
+    else Require(scePthreadJoin(leavingThread, nullptr) == 0);
+    Require(!leaving.hasLock);
+    if (moment != ExitMoment::Woken) {
+        Require(!staying.hasLock);
+        Require((QueuedOn(lock) != 0) == (stayingThread != nullptr));
+        lateThread = StartWaiter(late);
+        _ZN3WTF8WordLock10unlockSlowEv(&lock);
+    }
+    if (stayingThread) {
+        Await(staying.hasLock);
+        Require(scePthreadJoin(stayingThread, nullptr) == 0);
+    }
+    if (lateThread) {
+        Await(late.hasLock);
+        Require(scePthreadJoin(lateThread, nullptr) == 0);
+    }
+    Require(std::atomic_ref(lock.word).load() == 0);
+}
+
+void TestExitsInWordLockWaits() {
+    Require(sceKernelInstallExceptionHandler(SigUsr1, reinterpret_cast<void*>(ExitFromHandler_nid_no_patch)) == 0);
+    for (const ExitMoment moment : {ExitMoment::First, ExitMoment::Last, ExitMoment::Alone, ExitMoment::Woken}) {
+        TestExitInAWordLockWait(moment, false);
+#ifndef _WIN32
+        TestExitInAWordLockWait(moment, true);
+#endif
+    }
+}
+
 void TestCountingLock() {
     constexpr int ThreadCount = 4;
     constexpr int Rounds = 4000;
@@ -464,6 +582,7 @@ int main() {
     TestManyGroupsPerThread();
     TestThreadsLeavingWhileGroupsDie();
     TestWaitsInAThreadKeyDestructor();
+    TestExitsInWordLockWaits();
     TestCountingLock();
     std::printf("WTF thread tests passed\n");
     return 0;

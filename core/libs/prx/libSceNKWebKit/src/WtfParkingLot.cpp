@@ -243,7 +243,6 @@
 #include <atomic>
 #include <chrono>
 #include <climits>
-#include <condition_variable>
 #include <cstdint>
 #include <limits>
 #include <memory>
@@ -668,7 +667,7 @@ using CountingLockAlgorithm = LockAlgorithm<std::uint32_t, 1, 2, CountingHooks>;
 struct WordLockThreadData : std::enable_shared_from_this<WordLockThreadData> {
     bool shouldPark{false};
     std::mutex parkingLock;
-    std::condition_variable parkingCondition;
+    TimedWait::Condition parkingCondition;
     WordLockThreadData* nextInQueue{nullptr};
     WordLockThreadData* queueTail{nullptr};
 };
@@ -676,6 +675,64 @@ struct WordLockThreadData : std::enable_shared_from_this<WordLockThreadData> {
 constexpr std::uintptr_t WordIsLockedBit = 1;
 constexpr std::uintptr_t WordIsQueueLockedBit = 2;
 constexpr std::uintptr_t WordQueueHeadMask = 3;
+
+WordLockThreadData* QueueHeadOf(std::uintptr_t word) {
+    return reinterpret_cast<WordLockThreadData*>(word & ~WordQueueHeadMask);
+}
+
+struct WordLockWait {
+    WordLock& wordLock;
+    WordLockThreadData& threadData;
+    std::unique_lock<std::mutex>* lock = nullptr;
+    bool isWaiting = true;
+
+    ~WordLockWait();
+};
+
+WordLockThreadData* QueueWithout(WordLockThreadData* head, WordLockThreadData& removed) {
+    if (head == &removed) {
+        if (removed.nextInQueue) removed.nextInQueue->queueTail = removed.queueTail;
+        return removed.nextInQueue;
+    }
+    for (WordLockThreadData* element = head; element; element = element->nextInQueue) {
+        if (element->nextInQueue != &removed) continue;
+        element->nextInQueue = removed.nextInQueue;
+        if (head->queueTail == &removed) head->queueTail = element;
+        break;
+    }
+    return head;
+}
+
+void WakeNextIfUnlocked(WordLock& wordLock) {
+    std::atomic_ref<std::uintptr_t> word(wordLock.word);
+    std::uintptr_t value = word.load();
+    while (!(value & WordIsLockedBit) && QueueHeadOf(value)) {
+        if (!word.compare_exchange_weak(value, value | WordIsLockedBit)) continue;
+        _ZN3WTF8WordLock10unlockSlowEv(&wordLock);
+        return;
+    }
+}
+
+void LeaveWordLockQueue(void* raw) {
+    auto& wait = *static_cast<WordLockWait*>(raw);
+    if (!std::exchange(wait.isWaiting, false)) return;
+    if (wait.lock && wait.lock->owns_lock()) wait.lock->unlock();
+    std::atomic_ref<std::uintptr_t> word(wait.wordLock.word);
+    std::uintptr_t value = word.load();
+    while ((value & WordIsQueueLockedBit) || !word.compare_exchange_weak(value, value | WordIsQueueLockedBit)) {
+        std::this_thread::yield();
+        value = word.load();
+    }
+    const auto head = reinterpret_cast<std::uintptr_t>(QueueWithout(QueueHeadOf(value), wait.threadData));
+    value = word.load();
+    while (!word.compare_exchange_weak(value, head | (value & WordIsLockedBit))) {}
+    WakeNextIfUnlocked(wait.wordLock);
+}
+
+WordLockWait::~WordLockWait() {
+    lock = nullptr;
+    LeaveWordLockQueue(this);
+}
 
 }  // namespace
 
@@ -847,8 +904,13 @@ void APS5_VABI _ZN3WTF8WordLock8lockSlowEv(WordLock* self) {
             newWordValue &= ~WordIsQueueLockedBit;
             word.store(newWordValue);
         }
+        WordLockWait wait{*self, me};
+        TimedWait::ThreadExitCleanup exitCleanup;
+        exitCleanup.Register(LeaveWordLockQueue, &wait);
         std::unique_lock<std::mutex> locker(me.parkingLock);
-        while (me.shouldPark) me.parkingCondition.wait(locker);
+        wait.lock = &locker;
+        while (me.shouldPark) me.parkingCondition.Wait(locker);
+        wait.isWaiting = false;
     }
 }
 
@@ -884,7 +946,7 @@ void APS5_VABI _ZN3WTF8WordLock10unlockSlowEv(WordLock* self) {
     queueHead->queueTail = nullptr;
     std::lock_guard<std::mutex> locker(queueHead->parkingLock);
     queueHead->shouldPark = false;
-    queueHead->parkingCondition.notify_one();
+    queueHead->parkingCondition.NotifyOne();
 }
 
 void APS5_VABI _ZN3WTF13ReadWriteLock8readLockEv(ReadWriteLock* self) {
