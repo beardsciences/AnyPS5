@@ -136,7 +136,7 @@ void TestLongChainOfSheets(const Folder& folder) {
         for (int turn = 0; turn < 1000 && events.find("\nfinish") == std::string::npos && (stop = Stopped(&RunUntilIdle)) == "no error"; ++turn) events += scene.Take();
         return stop;
     };
-    folder.Write(nameOf(count), ":role(x) {} @import '1.css';");
+    folder.Write(nameOf(count), ":-webkit-direct-focus {} @import '1.css';");
     RequireText(load(), "NKWebKit page load: a sheet whose @import follows a rule that may not be valid not implemented");
     folder.Write(nameOf(count), "@import '1.css';");
     RequireText(load(), "no error");
@@ -352,7 +352,7 @@ void TestFilesByHostPath(const Folder& folder) {
 
 void TestImportsInOrder(const Folder& folder) {
     folder.Write("in/first.css", "@import 'import.css';");
-    folder.Write("in/import.css", ":role(x) {} @import 'none.css';");
+    folder.Write("in/import.css", ":-webkit-direct-focus {} @import 'none.css';");
     folder.Write("in/second.css", kUnreadableSheet);
     std::string page;
     for (const std::string name : {"import", "first", "second"}) page += "<link rel=preload as=style href=in/" + name + ".css>";

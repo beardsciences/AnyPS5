@@ -225,7 +225,7 @@ void TestHeadersAfterStop() {
             scene.RunUntil({isParsed ? "\nparsed" : "\ncommit"});
             WaitForRequests(2);
             WKPageStopLoading(scene.page);
-            scene.RunUntil({"\nbroken"});
+            RequirePart(scene.Wait(), "\nbroken");
             RequireText(HeaderAfter(scene), isParsed ? value : "none");
             WaitUntil([] { return server->waitingAnswers == 0; }, __LINE__);
         }
