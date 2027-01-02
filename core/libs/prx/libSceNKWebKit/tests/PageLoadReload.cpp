@@ -199,6 +199,7 @@ void TestHeadersAfterFiles() {
                     server->Release();
                 }
                 RequirePart(scene.Wait(), "\nfinish");
+                WaitUntil([] { return NKWebKit::FileQueue::Shared().OpenConnections() == 0; }, __LINE__);
             };
             NetworkScene scene;
             scene.LoadURL("files.html");

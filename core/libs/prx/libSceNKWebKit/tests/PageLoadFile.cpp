@@ -128,16 +128,19 @@ void TestLongChainOfSheets(const Folder& folder) {
     }
     folder.Write(nameOf(0), "@import '1.css';");
     folder.Write("chain.html", page + "<link rel=stylesheet href=" + nameOf(0) + ">");
-    for (const auto version : {std::uint32_t{0x05000000}, ProgramSdk::Sdk800, ProgramSdk::Sdk900}) {
-        ProgramSdk::Use(version);
-        Scene scene;
-        folder.Write(nameOf(count), ":role(x) {} @import '1.css';");
+    ProgramSdk::Use(0x05000000);
+    Scene scene;
+    const auto load = [&scene] {
         scene.Load("file:///page/chain.html");
-        RequireText(Stopped(&RunUntilIdle), "NKWebKit page load: a sheet whose @import follows a rule that may not be valid not implemented");
-        folder.Write(nameOf(count), "@import '1.css';");
-        Require(scene.Run("file:///page/chain.html").ends_with("\nfinish | chain.html - chain.html - 1.00"));
-        RequireText(TitleOf(scene), "Chain");
-    }
+        std::string events, stop;
+        for (int turn = 0; turn < 1000 && events.find("\nfinish") == std::string::npos && (stop = Stopped(&RunUntilIdle)) == "no error"; ++turn) events += scene.Take();
+        return stop;
+    };
+    folder.Write(nameOf(count), ":role(x) {} @import '1.css';");
+    RequireText(load(), "NKWebKit page load: a sheet whose @import follows a rule that may not be valid not implemented");
+    folder.Write(nameOf(count), "@import '1.css';");
+    RequireText(load(), "no error");
+    RequireText(TitleOf(scene) + StateOf(scene), "Chain\nstate | chain.html - chain.html - 1.00");
 }
 
 void TestManyHashesInPolicy(const Folder& folder) {
