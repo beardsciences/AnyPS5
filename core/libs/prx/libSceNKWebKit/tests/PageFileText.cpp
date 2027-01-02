@@ -532,6 +532,12 @@ void TestStepsOfShownText() {
     }
 }
 
+void TestLongChainOfParents() {
+    SheetParents parents;
+    for (int index = 0; index < 1000000; ++index) parents.Add("a");
+    Expect(parents.Contains("a") && !parents.Contains("b") ? "a" : "other", "a", "a long chain of parents");
+}
+
 }  // namespace
 
 int main() {
@@ -551,5 +557,6 @@ int main() {
     TestStepsOfQueue();
     TestKeptText();
     TestStepsOfShownText();
+    TestLongChainOfParents();
     return 0;
 }
