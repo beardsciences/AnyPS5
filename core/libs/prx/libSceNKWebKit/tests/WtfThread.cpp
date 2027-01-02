@@ -469,7 +469,7 @@ struct ClearsSanitizerStackMarks {
     }
 };
 
-enum class ExitMoment { First, Last, Alone, Woken };
+enum class ExitMoment { First, Middle, Last, Alone, Woken };
 
 void TestExitInAWordLockWait(ExitMoment moment, bool isHostThread) {
     handlerEntered = false;
@@ -480,7 +480,7 @@ void TestExitInAWordLockWait(ExitMoment moment, bool isHostThread) {
     WordLockWaiter late{lock};
     Pthread stayingThread = nullptr;
     Pthread lateThread = nullptr;
-    if (moment == ExitMoment::Last) stayingThread = StartWaiter(staying);
+    if (moment == ExitMoment::Middle || moment == ExitMoment::Last) stayingThread = StartWaiter(staying);
     Pthread leavingThread = nullptr;
     std::thread host;
     if (isHostThread) {
@@ -497,6 +497,7 @@ void TestExitInAWordLockWait(ExitMoment moment, bool isHostThread) {
         leavingThread = StartWaiter(leaving);
     }
     if (moment == ExitMoment::First || moment == ExitMoment::Woken) stayingThread = StartWaiter(staying);
+    if (moment == ExitMoment::Middle) lateThread = StartWaiter(late);
     Require(sceKernelRaiseException(leavingThread, SigUsr1) == 0);
     Await(handlerEntered);
     if (moment == ExitMoment::Woken) _ZN3WTF8WordLock10unlockSlowEv(&lock);
@@ -507,7 +508,7 @@ void TestExitInAWordLockWait(ExitMoment moment, bool isHostThread) {
     if (moment != ExitMoment::Woken) {
         Require(!staying.hasLock);
         Require((QueuedOn(lock) != 0) == (stayingThread != nullptr));
-        lateThread = StartWaiter(late);
+        if (!lateThread) lateThread = StartWaiter(late);
         _ZN3WTF8WordLock10unlockSlowEv(&lock);
     }
     if (stayingThread) {
@@ -523,7 +524,7 @@ void TestExitInAWordLockWait(ExitMoment moment, bool isHostThread) {
 
 void TestExitsInWordLockWaits() {
     Require(sceKernelInstallExceptionHandler(SigUsr1, reinterpret_cast<void*>(ExitFromHandler_nid_no_patch)) == 0);
-    for (const ExitMoment moment : {ExitMoment::First, ExitMoment::Last, ExitMoment::Alone, ExitMoment::Woken}) {
+    for (const ExitMoment moment : {ExitMoment::First, ExitMoment::Middle, ExitMoment::Last, ExitMoment::Alone, ExitMoment::Woken}) {
         TestExitInAWordLockWait(moment, false);
 #ifndef _WIN32
         TestExitInAWordLockWait(moment, true);
