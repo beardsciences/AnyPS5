@@ -608,7 +608,7 @@ void PageLoader::webPageRedirectFile(const Load& load, const File& file, const H
 }
 
 void PageLoader::webPageReceiveFileData(const Load& load, const File& file, const std::vector<std::uint8_t>& bytes) {
-    if (file->request.kind == FileKind::Sheet) file->bytes.insert(file->bytes.end(), bytes.begin(), bytes.end());
+    if (file->multipartEnd.empty()) file->bytes.insert(file->bytes.end(), bytes.begin(), bytes.end());
     const bool startsHold = !file->untoldBytes && !bytes.empty() && file->request.kind == FileKind::Image;
     file->untoldBytes += bytes.size();
     const bool isToldAtOnce = file->request.kind == FileKind::Raw || file->request.kind == FileKind::Track;
@@ -652,6 +652,7 @@ void PageLoader::webPageEndFile(const Load& load, const File& file, bool hasFail
     if (!hasFailed) webPageTellFileData(load, file);
     load->progress.Complete(file->identifier);
     file->hasFailed = hasFailed;
+    if (hasFailed) file->bytes = {};
     auto uses = std::exchange(file->uses, {});
     load->files->End(file);
     for (auto& use : uses) {

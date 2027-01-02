@@ -161,8 +161,7 @@ void APS5_VABI WKFrameGetMainResourceData(const void* frameRef, WKResultErrorFun
 void APS5_VABI WKFrameGetResourceData(const void* frameRef, const void* urlRef, WKResultErrorFunction callback, void* context) {
     const auto address = NKWebKit::ParseURL(NKWebKit::Cast<NKWebKit::URL>(urlRef, __func__)->text).text;
     AskForData(frameRef, context, callback, __func__, [address](const NKWebKit::DocumentLoad& document) {
-        if (document.files && document.files->HasLoaded(address)) NotImplemented_nid_no_patch("WKFrameGetResourceData: the content of a style sheet or an image");
-        return std::vector<std::uint8_t>();
+        return document.files ? document.files->ContentOf(address) : std::vector<std::uint8_t>();
     });
 }
 

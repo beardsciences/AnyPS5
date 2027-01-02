@@ -328,6 +328,7 @@ Validity ValidityOfReadPseudo(TokenRange rest, bool isElement) {
         if (isFunction && IsOneOf(name, {"-webkit-any", "is", "matches", "where"})) return ValidityOfListIn610(rest.ConsumeBlock(), EqualsIgnoringAsciiCase(name, "-webkit-any"));
     }
     if (version != WebKitVersion::V616 || !isFunction) return Validity::Valid;
+    if (EqualsIgnoringAsciiCase(name, "role")) return Validity::Invalid;
     const bool isCount = IsOneOf(name, {"nth-last-of-type", "nth-of-type"}), isHost = EqualsIgnoringAsciiCase(name, "host");
     const auto arguments = rest.ConsumeBlock();
     return ValidityOf(!(isCount && HasWord(arguments, "of")) && !(isHost && HasComma(arguments)));

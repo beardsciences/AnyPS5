@@ -278,24 +278,74 @@ void TestUnknownMedia() {
     RequireText(scene.StopReason("media.html"), "NKWebKit page load with a picture source for the media \"(min-width: 1px)\" not implemented");
 }
 
-void APS5_VABI CountData(const void* data, const void*, void* context) {
-    *static_cast<std::string*>(context) += "data " + std::to_string(WKDataGetSize(data)) + " ";
+void APS5_VABI TakeData(const void* data, const void*, void* context) {
+    static_cast<std::string*>(context)->append(reinterpret_cast<const char*>(WKDataGetBytes(data)), WKDataGetSize(data));
 }
 
+std::string DataOf(const Scene& scene, const std::string& address) {
+    std::string data;
+    const Owned addressRef(WKURLCreateWithUTF8CString(NetworkScene::FullAddress(address).c_str()));
+    WKFrameGetResourceData(WKPageGetMainFrame(scene.page), addressRef.Get(), &TakeData, &data);
+    RunUntilIdle();
+    return data;
+}
+
+Reply FileOf(std::string_view type, std::string_view body, const std::string& headers = "") { return PageOf(body, "Content-Type: " + std::string(type) + "\r\n" + headers); }
+
 void TestDataOfFiles() {
-    ServeFiles();
-    server->Serve("data.html", {PageOf("<img src=a.png><link rel=stylesheet href=b.css><link rel=stylesheet href=missing.css><img src=missing.png>")});
+    const std::string gif = "GIF89a and the rest", png = "\x89PNG\r\n\x1a\n and the rest", vector = "<svg xmlns='http://www.w3.org/2000/svg'/>";
+    server->Serve("a.gif", {FileOf("image/gif", gif)});
+    server->Serve("a.png", {FileOf("text/plain", png)});
+    server->Serve("a.svg", {FileOf("image/svg+xml", vector)});
+    server->Serve("bad.png", {FileOf("image/png", "a text that is not a picture")});
+    server->Serve("short.gif", {FileOf("image/gif", "GIF89a")});
+    server->Serve("missing.gif", {PageOf(gif, "Content-Type: image/gif\r\n", "404 Not Found")});
+    server->Serve("moved.gif", {RedirectTo("/target.gif")});
+    server->Serve("target.gif", {FileOf("image/gif", gif)});
+    server->Serve("b.css", {SheetOf("@import 'c.css';")});
+    server->Serve("c.css", {SheetOf("i{}")});
+    server->Serve("nosniff.css", {FileOf("text/plain", "n{}", "X-Content-Type-Options: nosniff\r\n")});
+    server->Serve("missing.css", {PageOf("m{}", "Content-Type: text/css\r\n", "404 Not Found")});
+    server->Serve("cut.css", {Reply{"HTTP/1.1 200 OK\r\nContent-Type: text/css\r\nContent-Length: 9\r\n\r\nd{}"}});
+    server->Serve("a.js", {FileOf("text/javascript", "a()")});
+    server->Serve("far.css", {SheetOf("f{}")});
+    server->Serve("shared.css", {SheetOf("s{}", "Access-Control-Allow-Origin: *\r\n")});
+    server->Serve("refused.css", {SheetOf("r{}")});
+    const auto far = AddressOnLocalhost("far.css"), shared = AddressOnLocalhost("shared.css"), refused = AddressOnLocalhost("refused.css");
+    std::string body(kDeclared);
+    for (const char* name : {"a.gif", "a.png", "a.svg", "bad.png", "short.gif", "missing.gif", "moved.gif"}) body += std::string("<img src=") + name + ">";
+    for (const std::string& name : {std::string("b.css#x"), std::string("nosniff.css"), std::string("missing.css"), std::string("cut.css"), far}) body += "<link rel=stylesheet href='" + name + "'>";
+    for (const std::string& name : {shared, refused}) body += "<link rel=stylesheet crossorigin href='" + name + "'>";
+    server->Serve("data.html", {PageOf(body + "<link rel=preload as=script href=a.js>")});
     NetworkScene scene;
     RequirePart(scene.RunURL("data.html"), "\nfinish");
-    std::string sizes;
-    const auto ask = [&](const std::string& address) {
-        const Owned addressRef(WKURLCreateWithUTF8CString((server->root + address).c_str()));
-        WKFrameGetResourceData(WKPageGetMainFrame(scene.page), addressRef.Get(), &CountData, &sizes);
-        return Stopped(&RunUntilIdle);
+    WaitUntil([] { return OpenConnections() == 0; }, __LINE__);
+    const std::pair<std::string, std::string> rows[] = {
+        {"a.gif", gif}, {"a.gif#x", ""}, {"a.png", png}, {"a.svg", vector}, {"bad.png", ""}, {"short.gif", ""}, {"missing.gif", gif}, {"moved.gif", gif}, {"target.gif", ""}, {"other.gif", ""}, {"data.html", ""},
+        {"b.css", "@import 'c.css';"}, {"b.css#x", ""}, {"c.css", "i{}"}, {"nosniff.css", "n{}"}, {"missing.css", ""}, {"cut.css", ""}, {"a.js", "a()"}, {far, "f{}"}, {shared, "s{}"}, {refused, ""},
     };
-    RequireText(ask("other.png") + "|" + ask("data.html") + "|" + ask("missing.css"), "no error|no error|no error");
-    RequireText(sizes, "data 0 data 0 data 0 ");
-    for (const char* name : {"a.png", "a.png#x", "b.css"}) RequireText(ask(name), "WKFrameGetResourceData: the content of a style sheet or an image not implemented");
+    for (const auto& [address, data] : rows) RequireText(address + ": " + DataOf(scene, address), address + ": " + data);
+    RequirePart(scene.RunURL("a.html"), "\nfinish");
+    RequireText(DataOf(scene, "a.gif"), "");
+}
+
+void TestDataOfOpenFiles() {
+    const auto sheet = SheetOf(std::string(200, ' ') + "p{}").text;
+    server->Serve("open.css", {Later(Reply{sheet}), Reply{sheet.substr(0, sheet.size() - 4), true}});
+    server->Serve("open.html", {PageOf(std::string(kDeclared) + "<p>x<link rel=stylesheet href=open.css>")});
+    NetworkScene scene;
+    for (const bool isStopped : {false, true}) {
+        server->TakeRequests();
+        scene.LoadURL("open.html");
+        scene.RunUntil({"\nparsed"});
+        WaitForRequests(2);
+        RequireText(DataOf(scene, "open.css"), "");
+        if (isStopped) WKPageStopLoading(scene.page);
+        else server->Release();
+        scene.Wait();
+        RequireText(DataOf(scene, "open.css"), isStopped ? "" : std::string(200, ' ') + "p{}");
+    }
+    WaitUntil([] { return server->waitingAnswers == 0; }, __LINE__);
 }
 
 void TestLocalFiles() {
@@ -336,5 +386,5 @@ void TestImagesOff() {
 }  // namespace
 
 int main() {
-    RunFileTests({&TestDomains, &TestHeadersOfFiles, &TestProgramsBefore500, &TestOpenFiles, &TestFilesOfHeldText, &TestStop, &TestLocalPageAfterAnOpenFile, &TestMergedStyles, &TestUnknownMedia, &TestDataOfFiles, &TestLocalFiles, &TestImagesOff});
+    RunFileTests({&TestDomains, &TestHeadersOfFiles, &TestProgramsBefore500, &TestOpenFiles, &TestFilesOfHeldText, &TestStop, &TestLocalPageAfterAnOpenFile, &TestMergedStyles, &TestUnknownMedia, &TestDataOfFiles, &TestDataOfOpenFiles, &TestLocalFiles, &TestImagesOff});
 }

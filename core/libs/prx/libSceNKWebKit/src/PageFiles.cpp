@@ -30,6 +30,7 @@
 #include "prx/libSceNKWebKit/src/ProgramWebKitVersion.hpp"
 
 #include <algorithm>
+#include <string_view>
 
 namespace NKWebKit {
 
@@ -43,6 +44,20 @@ bool SheetParents::Contains(const std::string& address) const {
     }
     return false;
 }
+
+namespace {
+
+bool MayBePicture(const std::vector<std::uint8_t>& bytes, std::string_view mimeType) {
+    constexpr std::size_t kShortestPicture = 14;
+    if (mimeType == "image/svg+xml") return !bytes.empty();
+    const std::string_view text(reinterpret_cast<const char*>(bytes.data()), bytes.size());
+    if (text.size() < kShortestPicture) return false;
+    const bool isRaster = text.starts_with("GIF87a") || text.starts_with("GIF89a") || text.starts_with("\x89PNG\r\n\x1a\n") || text.starts_with("\xff\xd8\xff") || text.starts_with("BM");
+    const bool isIcon = text.starts_with(std::string_view("\0\0\1\0", 4)) || text.starts_with(std::string_view("\0\0\2\0", 4));
+    return isRaster || isIcon || (text.starts_with("RIFF") && text.substr(8).starts_with("WEBPVP"));
+}
+
+}  // namespace
 
 PageFiles::File PageFiles::Find(const std::string& address) const {
     const auto found = filesByAddress.find(address);
@@ -106,9 +121,10 @@ bool PageFiles::HoldsLayout(const Dom::Document& document, bool isReading) {
     return isReading || std::ranges::any_of(files, [&](const File& file) { return (file->request.kind == FileKind::Sheet || file->request.kind == FileKind::Font) && !(ignoresInactive && file->request.isInactive); });
 }
 
-bool PageFiles::HasLoaded(const std::string& address) const {
-    const auto file = Find(address.substr(0, address.find('#')));
-    return file && file->isDone && !file->hasFailed;
+std::vector<std::uint8_t> PageFiles::ContentOf(const std::string& address) const {
+    const auto file = Find(address);
+    const bool isBroken = file && file->request.kind == FileKind::Image && !MayBePicture(file->bytes, file->mimeType);
+    return file && file->isDone && !isBroken ? file->bytes : std::vector<std::uint8_t>();
 }
 
 bool PageFiles::HasTrackedFile() const {

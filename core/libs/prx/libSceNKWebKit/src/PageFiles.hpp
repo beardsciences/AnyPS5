@@ -101,7 +101,7 @@ public:
     void Close();
     std::size_t HeldBy() const;
     bool HoldsLayout(const Dom::Document& document, bool isReading);
-    bool HasLoaded(const std::string& address) const;
+    std::vector<std::uint8_t> ContentOf(const std::string& address) const;
     bool HasTrackedFile() const;
 
     DocumentFiles finder;
