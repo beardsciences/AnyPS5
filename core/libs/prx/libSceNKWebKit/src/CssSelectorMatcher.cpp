@@ -480,7 +480,7 @@ Place PlaceOf(const Selector& relative) {
 
 class Matcher {
 public:
-    Matcher(const Node* scopeNode, unsigned startDepth) : scope(scopeNode), depth(startDepth) {}
+    Matcher(const Node* scopeNode, unsigned startDepth, std::size_t* steps = nullptr) : scope(scopeNode), depth(startDepth), stepsLeft(steps) {}
 
     Outcome Match(const Selector& first, const Element& element) const;
 
@@ -493,8 +493,11 @@ private:
     bool matchesAny(const SelectorList& list, const Element& element) const;
     bool matchesHas(const Selector& relative, const Element& element) const;
 
+    bool isOutOfSteps() const { return stepsLeft && (!*stepsLeft || !--*stepsLeft); }
+
     const Node* scope;
     mutable unsigned depth;
+    std::size_t* stepsLeft;
 };
 
 Outcome Matcher::Match(const Selector& first, const Element& element) const {
@@ -503,7 +506,8 @@ Outcome Matcher::Match(const Selector& first, const Element& element) const {
     const Selector* selector = &first;
     Outcome outcome = Outcome::Matches;
     for (; outcome == Outcome::Matches; selector = selector->Next()) {
-        if (!matchesSimple(*selector, element)) outcome = Outcome::FailsHere;
+        if (isOutOfSteps()) outcome = Outcome::FailsCompletely;
+        else if (!matchesSimple(*selector, element)) outcome = Outcome::FailsHere;
         else if (!selector->Next()) break;
         else if (selector->Relation() != RelationType::Subselector) {
             outcome = matchCombinator(selector->Relation(), *selector->Next(), element);
@@ -658,8 +662,8 @@ bool Matcher::matchesHas(const Selector& relative, const Element& element) const
 
 }
 
-bool Matches(const Selector& selector, const Element& element, const Node* scope) {
-    return Matcher(scope, 0).Match(selector, element) == Outcome::Matches;
+bool Matches(const Selector& selector, const Element& element, const Node* scope, std::size_t* stepsLeft) {
+    return Matcher(scope, 0, stepsLeft).Match(selector, element) == Outcome::Matches;
 }
 
 }

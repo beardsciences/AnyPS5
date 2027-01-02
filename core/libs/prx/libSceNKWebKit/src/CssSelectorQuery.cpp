@@ -59,9 +59,9 @@ bool IsSwitchedOff(const Selector& selector) {
     return (selector.Is(PseudoClassType::Has) && Preferences::WasHasSwitchedOff()) || (selector.Is(PseudoClassType::FocusVisible) && Preferences::WasFocusVisibleSwitchedOff());
 }
 
-bool MatchesList(const SelectorList& list, const Element& element, const Node* scope) {
+bool MatchesList(const SelectorList& list, const Element& element, const Node* scope, std::size_t* stepsLeft = nullptr) {
     for (const Selector* selector = list.First(); selector; selector = SelectorList::NextInList(selector)) {
-        if (Matches(*selector, element, scope)) return true;
+        if (Matches(*selector, element, scope, stepsLeft)) return true;
     }
     return false;
 }
@@ -99,13 +99,13 @@ SelectorList ParseQuery(const Document& document, const WtfAbi::String& text) {
     return HasPart(list, IsCustomPseudoElement) ? SelectorList() : list;
 }
 
-std::vector<Element*> FindElements(ContainerNode& root, const SelectorList& list, bool isFirstOnly) {
+std::vector<Element*> FindElements(ContainerNode& root, const SelectorList& list, bool isFirstOnly, std::size_t* stepsLeft) {
     std::vector<Element*> found;
     if (NamesNoElement(list) || LooksUpEmptyId(root, list)) return found;
     const Node* scope = Dom::HasFlag(root, NodeFlagIsDocumentNode) ? nullptr : &root;
-    for (const Node* node = Dom::NextInTree(root, &root); node; node = Dom::NextInTree(*node, &root)) {
+    for (const Node* node = Dom::NextInTree(root, &root); node && (!stepsLeft || *stepsLeft); node = Dom::NextInTree(*node, &root)) {
         const auto* element = Dom::As<Element>(node);
-        if (!element || !MatchesList(list, *element, scope)) continue;
+        if (!element || !MatchesList(list, *element, scope, stepsLeft)) continue;
         found.push_back(const_cast<Element*>(element));
         if (isFirstOnly) break;
     }

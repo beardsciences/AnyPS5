@@ -222,10 +222,18 @@ void TestSheetsThatChangeStyle() {
     Expect(MayChangeStyle(upper, document) ? "yes" : "no", "no", "a name in another case");
     Expect(MayChangeStyle(upper, quirkyReader.Document()) ? "yes" : "no", "yes", "a name in another case in quirks mode");
     std::string many = "<!doctype html><body>";
-    for (int index = 0; index < 20000; ++index) many += "<p>";
+    for (int index = 0; index < 4000; ++index) many += "<p>";
+    DocumentReader fewerReader({{}, {}, {}, true, u"text/html"}, {}, nullptr, "Page file tests");
+    fewerReader.Read(std::vector<std::uint8_t>(many.begin(), many.end()), true);
+    for (int index = 4000; index < 20000; ++index) many += "<p>";
     DocumentReader manyReader({{}, {}, {}, true, u"text/html"}, {}, nullptr, "Page file tests");
     manyReader.Read(std::vector<std::uint8_t>(many.begin(), many.end()), true);
     std::u16string sheet;
+    const auto siblings = WtfAbi::MakeString(u".c~p{color:red}"), twice = WtfAbi::MakeString(u".c~p{color:red}.c~p{color:red}"), ancestors = WtfAbi::MakeString(u".c p{color:red}");
+    Expect(MayChangeStyle(siblings, fewerReader.Document()) ? "yes" : "no", "no", "a selector with siblings for 4,000 elements");
+    Expect(MayChangeStyle(twice, fewerReader.Document()) ? "yes" : "no", "yes", "two selectors with siblings for 4,000 elements");
+    Expect(MayChangeStyle(siblings, manyReader.Document()) ? "yes" : "no", "yes", "a selector with siblings for 20,000 elements");
+    Expect(MayChangeStyle(ancestors, manyReader.Document()) ? "yes" : "no", "no", "a selector with ancestors for 20,000 elements");
     for (const auto& [rules, expected] : {std::pair{90, "no"}, {110, "yes"}}) {
         sheet.clear();
         for (int index = 0; index < rules; ++index) sheet += u".c{color:red}";

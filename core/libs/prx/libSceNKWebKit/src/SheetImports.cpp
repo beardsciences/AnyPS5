@@ -412,6 +412,8 @@ bool HasOnlyNames(const Css::SelectorList& list) {
     return true;
 }
 
+constexpr std::size_t kMostComparisons = 12000000;
+
 class StyleChange {
 public:
     explicit StyleChange(Dom::Document& document) : document(document) {
@@ -464,13 +466,14 @@ private:
         const std::size_t cost = nodes * CountOf(selectors);
         if (selectors.IsEmpty() || !HasOnlyNames(selectors) || cost > kMostSteps - steps) return true;
         steps += cost;
-        return !Css::FindElements(document, selectors, true).empty();
+        return !Css::FindElements(document, selectors, true, &comparisonsLeft).empty() || !comparisonsLeft;
     }
 
     Dom::Document& document;
     Css::SelectorContext context;
     std::size_t nodes{};
     std::size_t steps{};
+    std::size_t comparisonsLeft = kMostComparisons;
 };
 
 class RuleReader {
