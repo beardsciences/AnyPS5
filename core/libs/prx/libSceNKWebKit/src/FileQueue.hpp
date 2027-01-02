@@ -70,6 +70,7 @@ private:
     void leaveServer(Ticket ticket, State state, Servers::iterator server);
     void updateNext(Server& server);
     void openConnections();
+    void openConnectionsWith(Ticket added);
 
     std::map<Ticket, Entry> entries;
     Groups groups;

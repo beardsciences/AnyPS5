@@ -26,6 +26,8 @@
 
 #include "prx/libSceNKWebKit/src/FileQueue.hpp"
 
+#include "prx/libSceNKWebKit/src/FirstError.hpp"
+
 #include <utility>
 
 namespace NKWebKit {
@@ -51,7 +53,7 @@ FileQueue::Ticket FileQueue::Add(File file) {
     group->second.waiting.insert(ticket);
     ++server->second.files;
     if (!file.canWait || group->second.activeFiles < kActiveFilesBesideWhichOthersWait) waitForConnection(ticket);
-    openConnections();
+    openConnectionsWith(ticket);
     return ticket;
 }
 
@@ -65,7 +67,7 @@ FileQueue::Ticket FileQueue::Move(Ticket ticket, std::string connection, std::fu
     server->second.waiting.insert(movedTicket);
     ++server->second.files;
     updateNext(server->second);
-    openConnections();
+    openConnectionsWith(movedTicket);
     return movedTicket;
 }
 
@@ -130,6 +132,7 @@ void FileQueue::updateNext(Server& server) {
 }
 
 void FileQueue::openConnections() {
+    FirstError error;
     while (openCount < kMaximumConnections && !nextFiles.empty()) {
         const auto ticket = *nextFiles.begin();
         auto& entry = entryOf(ticket);
@@ -140,7 +143,22 @@ void FileQueue::openConnections() {
         entry.state = State::Open;
         updateNext(server);
         const auto start = std::exchange(entry.start, nullptr);
-        start();
+        bool hasStarted = false;
+        error.Keep([&] {
+            start();
+            hasStarted = true;
+        });
+        if (!hasStarted) remove(ticket);
+    }
+    error.Throw();
+}
+
+void FileQueue::openConnectionsWith(Ticket added) {
+    try {
+        openConnections();
+    } catch (...) {
+        remove(added);
+        throw;
     }
 }
 

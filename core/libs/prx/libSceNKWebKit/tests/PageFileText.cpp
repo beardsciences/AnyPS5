@@ -14,6 +14,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -434,6 +435,33 @@ void TestMovedFiles() {
     check.ExpectStarted("y", "the end of the moved file");
 }
 
+void TestFilesThatCannotStart() {
+    const int page = 0;
+    QueueCheck check;
+    const auto failing = [] { return [] { throw std::runtime_error("cannot start"); }; };
+    const auto expectFailure = [&](auto&& call, std::string_view connections, std::string_view subject) {
+        std::string error = "none";
+        try {
+            call();
+        } catch (const std::runtime_error& thrown) {
+            error = thrown.what();
+        }
+        Expect(error, "cannot start", subject);
+        Expect(std::to_string(check.queue.OpenConnections()), connections, subject);
+    };
+    for (int count = 0; count < 20; ++count) expectFailure([&] { check.queue.Add({&page, "h", "h", false, failing()}); }, "0", "a file that cannot start");
+    std::vector<FileQueue::Ticket> tickets;
+    for (const char name : "abcdef"sv) tickets.push_back(check.Add(std::string(1, name), &page, "h", false));
+    check.ExpectStarted("abcdef", "the files after the failed ones");
+    check.queue.Add({&page, "h", "h", false, failing()});
+    check.Add("g", &page, "h", false);
+    expectFailure([&] { check.queue.Remove(tickets[0]); }, "6", "a waiting file that cannot start");
+    check.ExpectStarted("g", "the file behind it");
+    check.queue.Add({&page, "h", "h", false, failing()});
+    expectFailure([&] { check.Move(tickets[1], "B", "i"); }, "5", "a move that lets another file fail");
+    expectFailure([&] { check.queue.Move(tickets[2], "i", failing()); }, "4", "a moved file that cannot start");
+}
+
 void TestStepsOfQueue() {
     constexpr std::size_t kFiles = 4000, kStepsPerFile = 3;
     const int page = 0, other = 0;
@@ -499,6 +527,7 @@ int main() {
     }
     TestQueue();
     TestMovedFiles();
+    TestFilesThatCannotStart();
     TestStepsOfQueue();
     TestKeptText();
     TestStepsOfShownText();
