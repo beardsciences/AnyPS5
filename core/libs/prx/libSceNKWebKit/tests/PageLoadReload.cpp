@@ -196,6 +196,7 @@ void TestHeadersAfterFiles() {
                 scene.RunUntil({"\nparsed"});
                 if (isLate) {
                     WaitUntil([] { return std::ranges::count(server->TakeRequests(), std::string("file"), &PathOf) != 0; }, __LINE__);
+                    WaitUntil([] { return NKWebKit::FileQueue::Shared().OpenConnections() == 1; }, __LINE__);
                     server->Release();
                 }
                 RequirePart(scene.Wait(), "\nfinish");

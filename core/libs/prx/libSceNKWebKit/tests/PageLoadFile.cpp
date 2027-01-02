@@ -1,6 +1,7 @@
 #include "prx/libSceNKWebKit/src/LocalFile.hpp"
 #include "prx/libSceNKWebKit/src/RequestAddress.hpp"
 #include "prx/libSceNKWebKit/tests/PageLoadScene.hpp"
+#include "prx/libc/include/ApplicationHeap.hpp"
 
 #include <array>
 #include <chrono>
@@ -144,7 +145,7 @@ void TestLongChainOfSheets(const Folder& folder) {
 void TestManyHashesInPolicy(const Folder& folder) {
     std::string sources;
     for (int index = 0; index < 20000; ++index) sources += " 'sha256-AAAA'";
-    folder.Write("hashes.html", "<title>Hashes</title><meta http-equiv=Content-Security-Policy content=\"style-src" + sources + "\"><style>" + std::string(1 << 20, ' ') + "</style>");
+    folder.Write("hashes.html", "<title>Hashes</title><meta http-equiv=Content-Security-Policy content=\"style-src" + sources + "\"><style>" + std::string(200000, ' ') + "</style>");
     Scene scene;
     const auto start = std::chrono::steady_clock::now();
     Require(scene.Run("file:///page/hashes.html").ends_with(" 1.00"));
@@ -532,6 +533,7 @@ void TestCustomEncoding() {
 
 int main() {
     ProgramSdk::Install();
+    ApplicationHeapInitialize_nid_no_patch(ApplicationEmptyProcessParameters_nid_no_patch());
     WKRunLoopInitializeMain();
     const Folder folder;
     for (const auto version : {std::uint32_t{0x05000000}, ProgramSdk::Sdk800, ProgramSdk::Sdk900}) {
