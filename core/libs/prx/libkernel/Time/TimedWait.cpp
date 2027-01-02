@@ -8,6 +8,7 @@
 #include <mutex>
 #include <stdexcept>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 #ifdef _WIN32
@@ -683,10 +684,11 @@ struct Waiter {
 
 namespace {
 
-struct ThreadWaiterRoot {
-    Waiter* root = nullptr;
-    ~ThreadWaiterRoot() {
-        for (Waiter* waiter = root; waiter;) {
+thread_local Waiter* threadWaiters = nullptr;
+
+struct ThreadWaitersEnd {
+    ~ThreadWaitersEnd() {
+        for (Waiter* waiter = std::exchange(threadWaiters, nullptr); waiter;) {
             Waiter* const next = waiter->nested;
             if (waiter->queued.load(std::memory_order_acquire) && waiter->condition == &ChangeCondition()) ChangeCondition().NotifyAll();
             if (!waiter->queued.load(std::memory_order_acquire)) delete waiter;
@@ -695,13 +697,8 @@ struct ThreadWaiterRoot {
     }
 };
 
-ThreadWaiterRoot& ThisThreadWaiterRoot() {
-    static thread_local ThreadWaiterRoot root;
-    return root;
-}
-
 Waiter* FindThreadWaiter() {
-    return ThisThreadWaiterRoot().root;
+    return threadWaiters;
 }
 
 void PostWaiter(Waiter* waiter) {
@@ -744,9 +741,9 @@ bool WaitWaiter(Waiter* waiter, const std::uint64_t* deadlineNanos) {
 }
 
 Waiter* AcquireWaiter() {
-    Waiter*& root = ThisThreadWaiterRoot().root;
-    if (root == nullptr) root = new Waiter();
-    Waiter* waiter = root;
+    static thread_local ThreadWaitersEnd end;
+    if (threadWaiters == nullptr) threadWaiters = new Waiter();
+    Waiter* waiter = threadWaiters;
     while (waiter->busy) {
         if (waiter->nested == nullptr) waiter->nested = new Waiter();
         waiter = waiter->nested;
