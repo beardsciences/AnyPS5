@@ -647,7 +647,7 @@ void PageLoader::webPageReceiveMultipartData(const Load& load, const File& file,
 }
 
 void PageLoader::webPageEndFile(const Load& load, const File& file, bool hasFailed) {
-    const bool wasTracked = file->isTracked;
+    const bool wasTracked = file->isTracked, wasFinished = load->files->isFinished;
     if (!hasFailed) webPageTellFileData(load, file);
     load->progress.Complete(file->identifier);
     file->hasFailed = hasFailed;
@@ -661,6 +661,8 @@ void PageLoader::webPageEndFile(const Load& load, const File& file, bool hasFail
     }
     if (wasTracked) webPageTellNetworkRequests();
     webPageCheckFiles(load);
+    const bool checksAgain = load->files->isFinished && (wasFinished || !hasFailed);
+    if (checksAgain && link->document == load && !provisionalLoad && !arrivingLoad) webPageLoadType = LoadType::Standard;
 }
 
 void PageLoader::webPageReadSheet(const Load& load, const PageFile& file, SheetUse use) {

@@ -1,8 +1,11 @@
-#include "prx/libSceNKWebKit/tests/PageLoadServer.hpp"
+#include "prx/libSceNKWebKit/tests/PageLoadFileScene.hpp"
+
+#include <algorithm>
+#include <utility>
 
 namespace {
 
-using namespace PageLoadServer;
+using namespace PageLoadFileScene;
 
 constexpr void (APS5_VABI* kReloads[])(const void*) = {&WKPageReload, &WKPageReloadFromOrigin, &WKPageReloadExpiredOnly, &WKPageReloadWithoutContentBlockers};
 
@@ -156,6 +159,76 @@ void TestHeaders() {
     setAgent(scene, "Four");
     scene.Reload();
     RequireText(headersOf(), "\npage Three\npage Four");
+}
+
+std::string HeaderAfter(NetworkScene& scene) {
+    server->TakeRequests();
+    scene.RunURL("a.html");
+    return HeaderOf(server->TakeRequests(), "a.html", "Cache-Control");
+}
+
+void TestHeadersAfterFiles() {
+    struct Row {
+        std::string name;
+        std::string body;
+        Reply reply;
+        bool keepsType{};
+    };
+    const Reply missing{"HTTP/1.1 404 Not Found\r\nContent-Type: text/css\r\nContent-Length: 3\r\n\r\np{}"}, dropped{""};
+    const std::string sheet = "<link rel=stylesheet href=file><p>x", image = "<p>x<img src=file>";
+    const Row rows[] = {
+        {"no file", "<p>x", missing, true},
+        {"a sheet", sheet, Later(SheetOf("p{}"))},
+        {"an image", image, Later(ImageOf())},
+        {"a preload", "<link rel=preload as=script href=file><p>x", Later(PageOf("x", "Content-Type: text/javascript\r\n"))},
+        {"a missing image", image, missing},
+        {"a missing sheet", sheet, missing, true},
+        {"a dropped image", image, dropped, true},
+        {"a missing sheet before an image", "<link rel=stylesheet href=gone><p>x<img src=file>", Later(ImageOf())},
+    };
+    server->Serve("gone", {missing});
+    for (const auto& [reload, value] : {std::pair{&WKPageReload, "max-age=0"}, {&WKPageReloadFromOrigin, "no-cache"}}) {
+        for (const auto& row : rows) {
+            server->Serve("files.html", {PageOf(kDeclared + std::string(row.body))});
+            server->Serve("file", {row.reply});
+            const bool isLate = !row.reply.rest.empty();
+            const auto wait = [isLate](NetworkScene& scene) {
+                scene.RunUntil({"\nparsed"});
+                if (isLate) {
+                    WaitUntil([] { return std::ranges::count(server->TakeRequests(), std::string("file"), &PathOf) != 0; }, __LINE__);
+                    server->Release();
+                }
+                RequirePart(scene.Wait(), "\nfinish");
+            };
+            NetworkScene scene;
+            scene.LoadURL("files.html");
+            wait(scene);
+            reload(scene.page);
+            wait(scene);
+            RequireText(row.name + " " + HeaderAfter(scene), row.name + " " + (row.keepsType ? value : "none"));
+        }
+    }
+}
+
+void TestHeadersAfterStop() {
+    for (const auto& [reload, value] : {std::pair{&WKPageReload, "max-age=0"}, {&WKPageReloadFromOrigin, "no-cache"}}) {
+        for (const bool isParsed : {true, false}) {
+            const std::string body = std::string(kDeclared) + "<title>x</title><p>x<img src=file>";
+            const auto whole = PageOf(body).text;
+            server->Serve("files.html", {PageOf(body), isParsed ? PageOf(body) : Reply{whole.substr(0, whole.size() - 1), true}});
+            server->Serve("file", {ImageOf(), Never()});
+            NetworkScene scene;
+            RequirePart(scene.RunURL("files.html"), "\nfinish");
+            server->TakeRequests();
+            reload(scene.page);
+            scene.RunUntil({isParsed ? "\nparsed" : "\ncommit"});
+            WaitForRequests(2);
+            WKPageStopLoading(scene.page);
+            scene.RunUntil({"\nbroken"});
+            RequireText(HeaderAfter(scene), isParsed ? value : "none");
+            WaitUntil([] { return server->waitingAnswers == 0; }, __LINE__);
+        }
+    }
 }
 
 void TestFailure() {
@@ -351,5 +424,5 @@ void TestScale() {
 }  // namespace
 
 int main() {
-    RunNetworkTests({&TestReload, &TestQuestion, &TestPages, &TestHeaders, &TestFailure, &TestOthers, &TestStateClient, &TestAlternates, &TestScale});
+    RunNetworkTests({&TestReload, &TestQuestion, &TestPages, &TestHeaders, &TestHeadersAfterFiles, &TestHeadersAfterStop, &TestFailure, &TestOthers, &TestStateClient, &TestAlternates, &TestScale});
 }

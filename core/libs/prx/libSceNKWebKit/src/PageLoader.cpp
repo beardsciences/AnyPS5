@@ -949,7 +949,11 @@ PageLoader::Load PageLoader::loadOfData(const std::vector<std::uint8_t>& data, c
 void PageLoader::StopLoading() {
     if (!hasRunningProcess()) return;
     postToWebPage([](PageLoader& loader) {
-        loader.webPageStopLoading([](PageLoader& stopped) { stopped.webPageLoadType = LoadType::Standard; });
+        const auto& open = loader.link->document;
+        const bool stopsOnlyFiles = open && open->files && open->files->isDocumentRead && !open->files->isFinished && !loader.policyLoad && !loader.provisionalLoad && !loader.arrivingLoad;
+        loader.webPageStopLoading([stopsOnlyFiles](PageLoader& stopped) {
+            if (!stopsOnlyFiles) stopped.webPageLoadType = LoadType::Standard;
+        });
     });
 }
 
