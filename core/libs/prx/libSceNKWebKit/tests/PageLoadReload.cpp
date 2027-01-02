@@ -214,7 +214,7 @@ void TestHeadersAfterFiles() {
 void TestHeadersAfterStop() {
     for (const auto& [reload, value] : {std::pair{&WKPageReload, "max-age=0"}, {&WKPageReloadFromOrigin, "no-cache"}}) {
         for (const bool isParsed : {true, false}) {
-            const std::string body = std::string(kDeclared) + "<title>x</title><p>x<img src=file>";
+            const std::string body = std::string(kDeclared) + "<title>x</title><p>x<img src=file></p>";
             const auto whole = PageOf(body).text;
             server->Serve("files.html", {PageOf(body), isParsed ? PageOf(body) : Reply{whole.substr(0, whole.size() - 1), true}});
             server->Serve("file", {ImageOf(), Never()});

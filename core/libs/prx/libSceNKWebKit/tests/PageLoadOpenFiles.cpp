@@ -311,10 +311,10 @@ void TestDataOfFiles() {
     server->Serve("far.css", {SheetOf("f{}")});
     server->Serve("shared.css", {SheetOf("s{}", "Access-Control-Allow-Origin: *\r\n")});
     server->Serve("refused.css", {SheetOf("r{}")});
-    const auto far = AddressOnLocalhost("far.css"), shared = AddressOnLocalhost("shared.css"), refused = AddressOnLocalhost("refused.css");
+    const auto elsewhere = AddressOnLocalhost("far.css"), shared = AddressOnLocalhost("shared.css"), refused = AddressOnLocalhost("refused.css");
     std::string body(kDeclared);
     for (const char* name : {"a.gif", "a.png", "a.svg", "bad.png", "short.gif", "missing.gif", "moved.gif"}) body += std::string("<img src=") + name + ">";
-    for (const std::string& name : {std::string("b.css#x"), std::string("nosniff.css"), std::string("missing.css"), std::string("cut.css"), far}) body += "<link rel=stylesheet href='" + name + "'>";
+    for (const std::string& name : {std::string("b.css#x"), std::string("nosniff.css"), std::string("missing.css"), std::string("cut.css"), elsewhere}) body += "<link rel=stylesheet href='" + name + "'>";
     for (const std::string& name : {shared, refused}) body += "<link rel=stylesheet crossorigin href='" + name + "'>";
     server->Serve("data.html", {PageOf(body + "<link rel=preload as=script href=a.js>")});
     NetworkScene scene;
@@ -322,7 +322,7 @@ void TestDataOfFiles() {
     WaitUntil([] { return OpenConnections() == 0; }, __LINE__);
     const std::pair<std::string, std::string> rows[] = {
         {"a.gif", gif}, {"a.gif#x", ""}, {"a.png", png}, {"a.svg", vector}, {"bad.png", ""}, {"short.gif", ""}, {"missing.gif", gif}, {"moved.gif", gif}, {"target.gif", ""}, {"other.gif", ""}, {"data.html", ""},
-        {"b.css", "@import 'c.css';"}, {"b.css#x", ""}, {"c.css", "i{}"}, {"nosniff.css", "n{}"}, {"missing.css", ""}, {"cut.css", ""}, {"a.js", "a()"}, {far, "f{}"}, {shared, "s{}"}, {refused, ""},
+        {"b.css", "@import 'c.css';"}, {"b.css#x", ""}, {"c.css", "i{}"}, {"nosniff.css", "n{}"}, {"missing.css", ""}, {"cut.css", ""}, {"a.js", "a()"}, {elsewhere, "f{}"}, {shared, "s{}"}, {refused, ""},
     };
     for (const auto& [address, data] : rows) RequireText(address + ": " + DataOf(scene, address), address + ": " + data);
     server->Serve("header.html", {PageOf("<link rel=stylesheet href=far.css>", "Content-Type: text/html\r\nLink: </a.js>;rel=preload;as=script, </far.css>;rel=preload;as=style\r\n")});

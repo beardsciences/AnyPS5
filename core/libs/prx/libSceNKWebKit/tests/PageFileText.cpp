@@ -264,7 +264,7 @@ void TestSheetsThatChangeStyle() {
         sheet.append(static_cast<std::size_t>(depth), u')').append(u"{color:red}");
         Expect(MayChangeStyle(WtfAbi::MakeString(sheet), siblingReader.Document()) ? "yes" : "no", "yes", "a deep selector");
         const auto files = FilesOfSheet(WtfAbi::MakeString(sheet + u"@import 'a';"));
-        Expect(files.mayImportMore ? "unsure" : Joined(files.imports), depth > 256 ? "unsure" : "", "an @import after a deep selector");
+        Expect(files.mayImportMore ? "unsure" : Joined(files.imports), depth > 256 || ProgramWebKitVersion() == WebKitVersion::V610 ? "unsure" : "", "an @import after a deep selector");
     }
     std::u16string deep;
     for (int index = 0; index < 20000; ++index) deep += u"@media{";

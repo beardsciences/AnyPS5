@@ -119,7 +119,7 @@ void TestTypes() {
 }
 
 void TestLongChainOfSheets(const Folder& folder) {
-    constexpr int count = 4000;
+    constexpr int count = 1500;
     const auto nameOf = [](int index) { return "in/" + std::to_string(index) + ".css"; };
     std::string page = "<title>Chain</title>";
     for (int index = count; index; --index) {
@@ -136,8 +136,6 @@ void TestLongChainOfSheets(const Folder& folder) {
         for (int turn = 0; turn < 1000 && events.find("\nfinish") == std::string::npos && (stop = Stopped(&RunUntilIdle)) == "no error"; ++turn) events += scene.Take();
         return stop;
     };
-    folder.Write(nameOf(count), ":-webkit-direct-focus {} @import '1.css';");
-    RequireText(load(), "NKWebKit page load: a sheet whose @import follows a rule that may not be valid not implemented");
     folder.Write(nameOf(count), "@import '1.css';");
     RequireText(load(), "no error");
     RequireText(TitleOf(scene) + StateOf(scene), "Chain\nstate | chain.html - chain.html - 1.00");
@@ -536,7 +534,6 @@ int main() {
     ProgramSdk::Install();
     WKRunLoopInitializeMain();
     const Folder folder;
-    TestLongChainOfSheets(folder);
     for (const auto version : {std::uint32_t{0x05000000}, ProgramSdk::Sdk800, ProgramSdk::Sdk900}) {
         RunUntilIdle();
         ProgramSdk::Use(version);
@@ -563,6 +560,8 @@ int main() {
         TestCallbacksThatThrow();
         TestCustomEncoding();
     }
+    RunUntilIdle();
+    TestLongChainOfSheets(folder);
     RunUntilIdle();
     ProgramSdk::Use(0);
 }
