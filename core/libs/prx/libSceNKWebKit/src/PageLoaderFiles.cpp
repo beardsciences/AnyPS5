@@ -233,7 +233,7 @@ bool UsesSignIns(const PageFile& file) {
 
 bool PassesAccessCheck(const Dom::Document& document, const PageFile& file, const HttpResponse& response) {
     const bool usesCredentials = file.request.crossOrigin == CrossOriginMode::UseCredentials;
-    const auto allowed = response.Header("access-control-allow-origin");
+    const auto allowed = response.JoinedHeader("access-control-allow-origin");
     if (allowed == "*" && !usesCredentials) return true;
     return allowed == OriginOf(document, file) && (!usesCredentials || response.Header("access-control-allow-credentials") == "true");
 }
@@ -296,7 +296,7 @@ std::vector<std::string> HeadersFor(const Page& page, const DocumentLoad& load, 
 bool IsSheetTypeAllowed(const Dom::Document& document, const PageFile& file) {
     constexpr std::string_view sheetType = "text/css";
     const auto& type = file.mimeType;
-    const auto options = file.response.Header("x-content-type-options");
+    const auto options = file.response.JoinedHeader("x-content-type-options");
     if (EqualsIgnoringAsciiCase(StripSpace(std::string_view(options).substr(0, options.find(','))), "nosniff") && type != sheetType) return false;
     if (Dom::InQuirksMode(document) && !file.isUpToOtherOrigins) return true;
     const auto slash = type.find('/');

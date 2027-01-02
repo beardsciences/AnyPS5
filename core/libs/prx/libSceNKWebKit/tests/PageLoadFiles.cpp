@@ -40,6 +40,8 @@ void TestAnswers() {
     RequireText(importsOf(PageOf(sheet)), "b.css sheet.css");
     RequireText(importsOf(PageOf(sheet), "", "<!doctype html>"), "sheet.css");
     RequireText(importsOf(PageOf(sheet, "Content-Type: text/plain\r\nX-Content-Type-Options: nosniff\r\n")), "sheet.css");
+    RequireText(importsOf(PageOf(sheet, "Content-Type: text/plain\r\nX-Content-Type-Options: nosniff\r\nX-Content-Type-Options: x\r\n")), "sheet.css");
+    RequireText(importsOf(PageOf(sheet, "Content-Type: text/plain\r\nX-Content-Type-Options: x\r\nX-Content-Type-Options: nosniff\r\n")), "b.css sheet.css");
     RequireText(importsOf(PageOf(sheet, ""), "", "<!doctype html>"), "b.css sheet.css");
     RequireText(importsOf(SheetOf(sheet), "integrity=sha256-AAAA"), "sheet.css");
     RequireText(importsOf(SheetOf(sheet), "integrity=nonsense"), "b.css sheet.css");
@@ -94,6 +96,7 @@ void TestAnswers() {
     RequireText(importsOfOther(SheetOf(sheet), ""), "b.css sheet.css");
     RequireText(importsOfOther(SheetOf(sheet), "crossorigin"), "sheet.css");
     RequireText(importsOfOther(SheetOf(sheet, "Access-Control-Allow-Origin: *\r\n"), "crossorigin"), "b.css sheet.css");
+    RequireText(importsOfOther(SheetOf(sheet, "Access-Control-Allow-Origin: http://else.test\r\nAccess-Control-Allow-Origin: *\r\n"), "crossorigin"), "sheet.css");
     RequireText(importsOfOther(SheetOf(sheet, "Access-Control-Allow-Origin: *\r\n"), "crossorigin=use-credentials"), "sheet.css");
     RequireText(importsOfOther(SheetOf(sheet, allowed), "crossorigin=use-credentials"), "sheet.css");
     RequireText(importsOfOther(SheetOf(sheet, allowed + "Access-Control-Allow-Credentials: true\r\n"), "crossorigin=use-credentials"), "b.css sheet.css");
