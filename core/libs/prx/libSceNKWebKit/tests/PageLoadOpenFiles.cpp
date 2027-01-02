@@ -306,7 +306,8 @@ void TestDataOfFiles() {
     server->Serve("c.css", {SheetOf("i{}")});
     server->Serve("nosniff.css", {FileOf("text/plain", "n{}", "X-Content-Type-Options: nosniff\r\n")});
     server->Serve("missing.css", {PageOf("m{}", "Content-Type: text/css\r\n", "404 Not Found")});
-    server->Serve("cut.css", {Reply{"HTTP/1.1 200 OK\r\nContent-Type: text/css\r\nContent-Length: 9\r\n\r\nd{}"}});
+    server->Serve("cut.css", {Reply{"HTTP/1.1 200 OK\r\nContent-Type: text/css\r\nContent-Length: 900000\r\n\r\n" + std::string(600000, ' ')}});
+    server->Serve("cut.js", {Reply{"HTTP/1.1 200 OK\r\nContent-Type: text/javascript\r\nContent-Length: 900000\r\n\r\n" + std::string(600000, ' ')}});
     server->Serve("a.js", {FileOf("text/javascript", "a()")});
     server->Serve("far.css", {SheetOf("f{}")});
     server->Serve("shared.css", {SheetOf("s{}", "Access-Control-Allow-Origin: *\r\n")});
@@ -316,13 +317,13 @@ void TestDataOfFiles() {
     for (const char* name : {"a.gif", "a.png", "a.svg", "bad.png", "short.gif", "missing.gif", "moved.gif"}) body += std::string("<img src=") + name + ">";
     for (const std::string& name : {std::string("b.css#x"), std::string("nosniff.css"), std::string("missing.css"), std::string("cut.css"), elsewhere}) body += "<link rel=stylesheet href='" + name + "'>";
     for (const std::string& name : {shared, refused}) body += "<link rel=stylesheet crossorigin href='" + name + "'>";
-    server->Serve("data.html", {PageOf(body + "<link rel=preload as=script href=a.js>")});
+    server->Serve("data.html", {PageOf(body + "<link rel=preload as=script href=a.js><link rel=preload as=script href=cut.js>")});
     NetworkScene scene;
     RequirePart(scene.RunURL("data.html"), "\nfinish");
     WaitUntil([] { return OpenConnections() == 0; }, __LINE__);
     const std::pair<std::string, std::string> rows[] = {
         {"a.gif", gif}, {"a.gif#x", ""}, {"a.png", png}, {"a.svg", vector}, {"bad.png", ""}, {"short.gif", ""}, {"missing.gif", gif}, {"moved.gif", gif}, {"target.gif", ""}, {"other.gif", ""}, {"data.html", ""},
-        {"b.css", "@import 'c.css';"}, {"b.css#x", ""}, {"c.css", "i{}"}, {"nosniff.css", "n{}"}, {"missing.css", ""}, {"cut.css", ""}, {"a.js", "a()"}, {elsewhere, "f{}"}, {shared, "s{}"}, {refused, ""},
+        {"b.css", "@import 'c.css';"}, {"b.css#x", ""}, {"c.css", "i{}"}, {"nosniff.css", "n{}"}, {"missing.css", ""}, {"cut.css", ""}, {"a.js", "a()"}, {"cut.js", ""}, {elsewhere, "f{}"}, {shared, "s{}"}, {refused, ""},
     };
     for (const auto& [address, data] : rows) RequireText(address + ": " + DataOf(scene, address), address + ": " + data);
     server->Serve("header.html", {PageOf("<link rel=stylesheet href=far.css>", "Content-Type: text/html\r\nLink: </a.js>;rel=preload;as=script, </far.css>;rel=preload;as=style\r\n")});
