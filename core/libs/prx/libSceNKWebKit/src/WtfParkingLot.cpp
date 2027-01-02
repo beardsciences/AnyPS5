@@ -232,7 +232,6 @@
  *
  */
 
-#include "prx/libc/include/HostThreadLocal.hpp"
 #include "prx/libc/include/general/VabiMacros.hpp"
 #include "prx/libSceNKWebKit/include/WtfExports.hpp"
 #include "prx/libSceNKWebKit/include/WtfParkingLotExports.hpp"
@@ -292,14 +291,6 @@ struct ThreadData : std::enable_shared_from_this<ThreadData> {
     ThreadData* nextInQueue{nullptr};
     std::intptr_t token{0};
 };
-
-struct ThreadDataStorage {};
-
-ThreadData& MyThreadData() {
-    auto& data = HostThreadLocal<std::shared_ptr<ThreadData>, ThreadDataStorage>();
-    if (!data) data = std::make_shared<ThreadData>();
-    return *data;
-}
 
 enum class DequeueResult {
     Ignore,
@@ -460,9 +451,8 @@ void RemoveParkedThreadOnThreadExit(void* raw) {
 
 template<typename Validation, typename BeforeSleep>
 ParkResult ParkConditionally(const void* address, const Validation& validation, const BeforeSleep& beforeSleep, const TimeWithDynamicClockType& timeout, ParkExitRecovery recovery = {}) {
-    ThreadData& me = MyThreadData();
-    me.token = 0;
-    if (me.address) throw std::logic_error("WTF::ParkingLot: the thread is already parked");
+    const auto data = std::make_shared<ThreadData>();
+    ThreadData& me = *data;
     const bool enqueued = EnqueueThread(address, [&]() -> ThreadData* {
         if (!validation()) return nullptr;
         me.address = address;
@@ -671,14 +661,6 @@ struct WordLockThreadData : std::enable_shared_from_this<WordLockThreadData> {
     WordLockThreadData* queueTail{nullptr};
 };
 
-struct WordLockThreadDataStorage {};
-
-WordLockThreadData& MyWordLockThreadData() {
-    auto& data = HostThreadLocal<std::shared_ptr<WordLockThreadData>, WordLockThreadDataStorage>();
-    if (!data) data = std::make_shared<WordLockThreadData>();
-    return *data;
-}
-
 constexpr std::uintptr_t WordIsLockedBit = 1;
 constexpr std::uintptr_t WordIsQueueLockedBit = 2;
 constexpr std::uintptr_t WordQueueHeadMask = 3;
@@ -815,6 +797,7 @@ void APS5_VABI _ZN3WTF12CountingLock10unlockSlowEv(std::uint32_t* self) {
 
 void APS5_VABI _ZN3WTF8WordLock8lockSlowEv(WordLock* self) {
     std::atomic_ref<std::uintptr_t> word(Checked(self, "WordLock::lockSlow").word);
+    std::shared_ptr<WordLockThreadData> data;
     unsigned spinCount = 0;
     for (;;) {
         std::uintptr_t currentWordValue = word.load();
@@ -826,7 +809,8 @@ void APS5_VABI _ZN3WTF8WordLock8lockSlowEv(WordLock* self) {
             std::this_thread::yield();
             continue;
         }
-        WordLockThreadData& me = MyWordLockThreadData();
+        if (!data) data = std::make_shared<WordLockThreadData>();
+        WordLockThreadData& me = *data;
         me.shouldPark = false;
         me.nextInQueue = nullptr;
         me.queueTail = nullptr;

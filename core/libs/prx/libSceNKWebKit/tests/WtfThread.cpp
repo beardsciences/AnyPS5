@@ -14,6 +14,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <limits>
 #include <string>
 #include <thread>
 #include <type_traits>
@@ -361,6 +362,57 @@ void TestThreadsLeavingWhileGroupsDie() {
     }
 }
 
+struct ExitWaits {
+    WordLock lock{1};
+    std::atomic<bool> parks{false};
+};
+
+bool APS5_VABI MayPark_nid_no_patch(void*) {
+    return true;
+}
+
+void APS5_VABI BeforePark_nid_no_patch(void* argument) {
+    static_cast<ExitWaits*>(argument)->parks = true;
+}
+
+void WaitForBothLocks(ExitWaits& waits) {
+    _ZN3WTF8WordLock8lockSlowEv(&waits.lock);
+    const ValidationLambda validation{&MayPark_nid_no_patch, &waits};
+    const BeforeSleepLambda beforeSleep{&BeforePark_nid_no_patch, &waits};
+    const WTF::TimeWithDynamicClockType never{std::numeric_limits<double>::infinity(), WTF::ClockType::Wall};
+    Require(_ZN3WTF10ParkingLot21parkConditionallyImplEPKvRKNS_12ScopedLambdaIFbvEEERKNS3_IFvvEEERKNS_24TimeWithDynamicClockTypeE(&waits, &validation, &beforeSleep, &never).wasUnparked);
+}
+
+void APS5_VABI WaitOnceMore_nid_no_patch(void* argument) {
+    std::vector<std::vector<unsigned char>> reusedMemory;
+    for (std::size_t size = 16; size <= 512; size += 8) {
+        for (int index = 0; index < 20; ++index) reusedMemory.emplace_back(size, static_cast<unsigned char>(0x55));
+    }
+    WaitForBothLocks(*static_cast<ExitWaits*>(argument));
+}
+
+void WakeFromBothLocks(ExitWaits& waits) {
+    while (!(std::atomic_ref(waits.lock.word).load() & ~std::uintptr_t{3})) std::this_thread::yield();
+    _ZN3WTF8WordLock10unlockSlowEv(&waits.lock);
+    while (!waits.parks.exchange(false)) std::this_thread::yield();
+    Require(std::atomic_ref(waits.lock.word).load() == 1);
+    Require(_ZN3WTF10ParkingLot9unparkOneEPKv(&waits).didUnparkThread);
+}
+
+void TestWaitsInAThreadKeyDestructor() {
+    PthreadKey key{};
+    Require(pthread_key_create_nid_postfix(&key, reinterpret_cast<pthread_key_destructor_func_t>(WaitOnceMore_nid_no_patch)) == 0);
+    ExitWaits waits;
+    std::thread thread([&] {
+        Require(pthread_setspecific_nid_postfix(key, &waits) == 0);
+        WaitForBothLocks(waits);
+    });
+    WakeFromBothLocks(waits);
+    WakeFromBothLocks(waits);
+    thread.join();
+    Require(pthread_key_delete_nid_postfix(key) == 0);
+}
+
 void TestCountingLock() {
     constexpr int ThreadCount = 4;
     constexpr int Rounds = 4000;
@@ -411,6 +463,7 @@ int main() {
     TestPriority();
     TestManyGroupsPerThread();
     TestThreadsLeavingWhileGroupsDie();
+    TestWaitsInAThreadKeyDestructor();
     TestCountingLock();
     std::printf("WTF thread tests passed\n");
     return 0;
