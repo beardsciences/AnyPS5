@@ -335,6 +335,19 @@ void TestFilesByHostPath(const Folder& folder) {
     Require(image(folder.HostAddressOf("a.png")).error && image(folder.HostAddressOf("a.png")).bytes.empty());
 }
 
+void TestImportsInOrder(const Folder& folder) {
+    folder.Write("in/first.css", "@import 'import.css';");
+    folder.Write("in/import.css", ":role(x) {} @import 'none.css';");
+    folder.Write("in/second.css", kUnreadableSheet);
+    std::string page;
+    for (const std::string name : {"import", "first", "second"}) page += "<link rel=preload as=style href=in/" + name + ".css>";
+    folder.Write("in/both.css", "@import 'first.css'; @import 'second.css';");
+    folder.Write("order.html", page + "<link rel=stylesheet href=in/both.css>");
+    Scene scene;
+    scene.Load("file:///page/order.html");
+    RequireText(Stopped(&RunUntilIdle), "NKWebKit page load: a sheet whose @import follows a rule that may not be valid not implemented");
+}
+
 void TestAlternatePagesThatStop(const Folder& folder) {
     folder.Write("unreadable.css", kUnreadableSheet);
     folder.Write("importing.css", "@import 'unreadable.css';");
@@ -524,6 +537,7 @@ int main() {
         TestAddressesThatAreRefused();
         TestNamesThatStayInside();
         TestFilesByHostPath(folder);
+        TestImportsInOrder(folder);
         TestAlternatePagesThatStop(folder);
         TestEveryWayToTheParent();
         TestAccessThatIsKept();
