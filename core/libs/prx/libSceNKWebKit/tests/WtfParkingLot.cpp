@@ -172,6 +172,35 @@ static void ShortParksTimeOutOnTime() {
     });
 }
 
+static void APS5_VABI FailBeforeSleep(void*) {
+    throw std::runtime_error("before sleep");
+}
+
+static void APS5_VABI UnlockBeforeSleep(void* argument) {
+    _ZN3WTF4Lock10unlockSlowEv(static_cast<Lock*>(argument));
+}
+
+template <typename Error>
+static void LeavesTheQueueWhenBeforeSleepThrows(const BeforeSleepLambda& beforeSleep) {
+    int address = 0;
+    ParkContext context;
+    const ValidationLambda validation{&Validate, &context};
+    bool thrown = false;
+    try {
+        _ZN3WTF10ParkingLot21parkConditionallyImplEPKvRKNS_12ScopedLambdaIFbvEEERKNS3_IFvvEEERKNS_24TimeWithDynamicClockTypeE(&address, &validation, &beforeSleep, &Infinity);
+    } catch (const Error&) {
+        thrown = true;
+    }
+    Require(thrown && context.validations == 1);
+    Require(!_ZN3WTF10ParkingLot9unparkOneEPKv(&address).didUnparkThread);
+}
+
+static void FailedParksLeaveTheQueue() {
+    LeavesTheQueueWhenBeforeSleepThrows<std::runtime_error>({&FailBeforeSleep, nullptr});
+    Lock notHeld{};
+    LeavesTheQueueWhenBeforeSleepThrows<std::logic_error>({&UnlockBeforeSleep, &notHeld});
+}
+
 static void UnparkOneHandsOverTheToken() {
     int address = 0;
     ParkContext context;
@@ -474,6 +503,7 @@ int main() {
     Run("ParkRefusedByValidation", ParkRefusedByValidation);
     Run("ParkTimesOut", ParkTimesOut);
     Run("ShortParksTimeOutOnTime", ShortParksTimeOutOnTime);
+    Run("FailedParksLeaveTheQueue", FailedParksLeaveTheQueue);
     Run("UnparkOneHandsOverTheToken", UnparkOneHandsOverTheToken);
     Run("UnparkOneEndsATimedPark", UnparkOneEndsATimedPark);
     Run("UnparkOneReportsMoreThreads", UnparkOneReportsMoreThreads);

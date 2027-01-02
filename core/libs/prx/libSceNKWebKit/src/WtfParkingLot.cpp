@@ -251,6 +251,7 @@
 #include <stdexcept>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -428,10 +429,14 @@ struct ParkedThreadExit {
     const void* address;
     ParkExitRecovery recovery;
     std::unique_lock<std::mutex>* lock = nullptr;
+    bool isParked = true;
+
+    ~ParkedThreadExit();
 };
 
 void RemoveParkedThreadOnThreadExit(void* raw) {
     auto* context = static_cast<ParkedThreadExit*>(raw);
+    if (!std::exchange(context->isParked, false)) return;
     ThreadData& me = *context->threadData;
     if (context->lock != nullptr && context->lock->owns_lock()) context->lock->unlock();
     DequeueThreads(
@@ -447,6 +452,11 @@ void RemoveParkedThreadOnThreadExit(void* raw) {
     if (context->recovery.recover != nullptr && me.token != 0) {
         context->recovery.recover(context->recovery.context);
     }
+}
+
+ParkedThreadExit::~ParkedThreadExit() {
+    lock = nullptr;
+    RemoveParkedThreadOnThreadExit(this);
 }
 
 template<typename Validation, typename BeforeSleep>
@@ -482,6 +492,7 @@ ParkResult ParkConditionally(const void* address, const Validation& validation, 
     }
     if (didGetDequeued) {
         exitCleanup.Unregister();
+        exitContext.isParked = false;
         return ParkResult{true, me.token};
     }
     bool didDequeue = false;
@@ -503,6 +514,7 @@ ParkResult ParkConditionally(const void* address, const Validation& validation, 
         exitContext.lock = nullptr;
     }
     exitCleanup.Unregister();
+    exitContext.isParked = false;
     ParkResult result;
     result.wasUnparked = !didDequeue;
     if (!didDequeue) result.token = me.token;
