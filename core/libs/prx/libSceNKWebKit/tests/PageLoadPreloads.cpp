@@ -115,6 +115,8 @@ void TestFailedFiles() {
     };
     const auto signIn = "http://name:word@" + AddressOnLocalhost("b").substr(7);
     const std::string data = "data:text/plain,a";
+    const Listener blocked{6000, 6665, 6666, 6667, 6668, 6669, 6679, 6697, 2049, 3659, 4045, 4190};
+    Require(listen(blocked.socket, 16) == 0);
     const auto plain = PageOf("x", "Content-Type: text/plain\r\n");
     const std::vector<RepeatedFile> repeated{
         {"kept", plain, script("kept"), Preload("image", "kept", crossOrigin), false},
@@ -127,7 +129,7 @@ void TestFailedFiles() {
         {"cut1", cut, script("cut1"), Preload("track", "cut1"), false},
         {"cut2", cut, Preload("style", "cut2"), sheet("cut2"), false},
         {"cut3", cut, sheet("cut3"), sheet("cut3"), true},
-        redirected("port", "http://127.0.0.1:1/", "", ProgramWebKitVersion() != WebKitVersion::V610),
+        redirected("port", "http://127.0.0.1:" + std::to_string(blocked.port) + "/", "", ProgramWebKitVersion() != WebKitVersion::V610),
         redirected("invalid", "http://[/", "", true),
         redirected("loop", "/loop", "", false),
         redirected("data1", data, "", false),

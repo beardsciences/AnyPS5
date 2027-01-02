@@ -15,8 +15,10 @@
 #include "prx/libSceNKWebKit/tests/PageLoadScene.hpp"
 #include "prx/libc/include/ApplicationHeap.hpp"
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cstdint>
 #include <cstdlib>
 #include <deque>
 #include <functional>
@@ -47,13 +49,16 @@ constexpr char kTlsHandshake = 0x16;
 constexpr auto kLongestWait = 60s;
 
 struct Listener {
-    Listener() {
+    explicit Listener(std::initializer_list<std::uint16_t> ports = {0}) {
         Require(socket != kNoSocket);
         sockaddr_in address{};
         address.sin_family = AF_INET;
         address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
         socklen_t length = sizeof(address);
-        Require(bind(socket, reinterpret_cast<sockaddr*>(&address), sizeof(address)) == 0);
+        Require(std::ranges::any_of(ports, [&](std::uint16_t wanted) {
+            address.sin_port = htons(wanted);
+            return bind(socket, reinterpret_cast<sockaddr*>(&address), sizeof(address)) == 0;
+        }));
         Require(getsockname(socket, reinterpret_cast<sockaddr*>(&address), &length) == 0);
         port = ntohs(address.sin_port);
     }
