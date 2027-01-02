@@ -32,6 +32,7 @@ struct DocumentFile {
     bool isAlternate{};
     bool isUpgraded{};
     bool isDecided{};
+    bool isFromHeader{};
     bool isRefused{};
 };
 

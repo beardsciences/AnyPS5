@@ -337,6 +337,7 @@ void PageLoader::webPageReadLinkHeader(DocumentLoad& load, Dom::Document& docume
     std::erase_if(files.namedInHeader, [&](DocumentFile& request) {
         const auto answer = AnswerOfPolicies(document, request, ContentPolicy::AddressOf(request.url));
         request.isDecided = true;
+        request.isFromHeader = true;
         request.isRefused = answer == ContentPolicy::Answer::Blocked;
         return request.isRefused && request.kind != FileKind::Raw;
     });
@@ -436,6 +437,7 @@ void PageLoader::webPageRequestFile(const Load& load, DocumentFile request, Shee
     const bool isShared = mayShare && (known->isPreloaded || SendsSignIns(known->request.crossOrigin) == SendsSignIns(request.crossOrigin));
     const bool hasOtherMode = isShared && known->request.kind != FileKind::Font && (known->request.crossOrigin == CrossOriginMode::None) != (request.crossOrigin == CrossOriginMode::None);
     if (isShared && !hasOtherMode) {
+        if (!request.isFromHeader) known->isNamedInPage = true;
         if (request.isPreload) {
             known->isPreloaded = true;
             return;

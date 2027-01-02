@@ -27,6 +27,7 @@
 
 #include "prx/libSceNKWebKit/src/PageFiles.hpp"
 
+#include "prx/libSceNKWebKit/src/ProgramBuiltBefore.hpp"
 #include "prx/libSceNKWebKit/src/ProgramWebKitVersion.hpp"
 
 #include <algorithm>
@@ -48,13 +49,14 @@ bool SheetParents::Contains(const std::string& address) const {
 namespace {
 
 bool MayBePicture(const std::vector<std::uint8_t>& bytes, std::string_view mimeType) {
+    constexpr std::uint32_t kSdkVersion500 = 0x05000000;
     constexpr std::size_t kShortestPicture = 14;
     if (mimeType == "image/svg+xml") return !bytes.empty();
     const std::string_view text(reinterpret_cast<const char*>(bytes.data()), bytes.size());
     if (text.size() < kShortestPicture) return false;
     const bool isRaster = text.starts_with("GIF87a") || text.starts_with("GIF89a") || text.starts_with("\x89PNG\r\n\x1a\n") || text.starts_with("\xff\xd8\xff") || text.starts_with("BM");
     const bool isIcon = text.starts_with(std::string_view("\0\0\1\0", 4)) || text.starts_with(std::string_view("\0\0\2\0", 4));
-    return isRaster || isIcon || (text.starts_with("RIFF") && text.substr(8).starts_with("WEBPVP"));
+    return isRaster || isIcon || (!ProgramBuiltBefore(kSdkVersion500) && text.starts_with("RIFF") && text.substr(8).starts_with("WEBPVP"));
 }
 
 }  // namespace
@@ -69,6 +71,7 @@ PageFiles::File PageFiles::Add(DocumentFile request, std::string address, const 
     file->identifier = ++lastIdentifier;
     file->holdsLoad = !request.isPreload;
     file->isPreloaded = request.isPreload;
+    file->isNamedInPage = !request.isFromHeader;
     file->requestedKind = request.kind;
     file->request = std::move(request);
     if (first) file->request.kind = first->request.kind;
@@ -123,8 +126,9 @@ bool PageFiles::HoldsLayout(const Dom::Document& document, bool isReading) {
 
 std::vector<std::uint8_t> PageFiles::ContentOf(const std::string& address) const {
     const auto file = Find(address);
+    const bool isForgotten = file && !file->isNamedInPage && ProgramWebKitVersion() == WebKitVersion::V610;
     const bool isBroken = file && file->request.kind == FileKind::Image && !MayBePicture(file->bytes, file->mimeType);
-    return file && file->isDone && !isBroken ? file->bytes : std::vector<std::uint8_t>();
+    return file && file->isDone && !isForgotten && !isBroken ? file->bytes : std::vector<std::uint8_t>();
 }
 
 bool PageFiles::HasTrackedFile() const {

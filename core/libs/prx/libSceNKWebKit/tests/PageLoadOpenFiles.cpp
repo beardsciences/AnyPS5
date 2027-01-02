@@ -325,8 +325,10 @@ void TestDataOfFiles() {
         {"b.css", "@import 'c.css';"}, {"b.css#x", ""}, {"c.css", "i{}"}, {"nosniff.css", "n{}"}, {"missing.css", ""}, {"cut.css", ""}, {"a.js", "a()"}, {far, "f{}"}, {shared, "s{}"}, {refused, ""},
     };
     for (const auto& [address, data] : rows) RequireText(address + ": " + DataOf(scene, address), address + ": " + data);
-    RequirePart(scene.RunURL("a.html"), "\nfinish");
-    RequireText(DataOf(scene, "a.gif"), "");
+    server->Serve("header.html", {PageOf("<link rel=stylesheet href=far.css>", "Content-Type: text/html\r\nLink: </a.js>;rel=preload;as=script, </far.css>;rel=preload;as=style\r\n")});
+    RequirePart(scene.RunURL("header.html"), "\nfinish");
+    WaitUntil([] { return OpenConnections() == 0; }, __LINE__);
+    RequireText(DataOf(scene, "a.gif") + "|" + DataOf(scene, "a.js") + "|" + DataOf(scene, "far.css"), Program() < ProgramSdk::Sdk800 ? "||f{}" : "|a()|f{}");
 }
 
 void TestDataOfOpenFiles() {

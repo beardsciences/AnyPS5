@@ -79,6 +79,7 @@ struct PageFile {
     bool holdsLoad{};
     bool isTracked{};
     bool isPreloaded{};
+    bool isNamedInPage{};
     bool isDone{};
     bool hasFailed{};
     bool isCancelled{};
